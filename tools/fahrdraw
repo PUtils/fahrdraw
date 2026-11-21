@@ -62,7 +62,7 @@ def main():
             ws = kernel.words(body)
             open(a.words, 'wb').write(struct.pack('<%dI' % len(ws), *ws))
         if a.hol:
-            open(a.hol, 'w').write(kernel.hol_s(body) + '\n')
+            open(a.hol, 'w').write(kernel.hol_theory())
     return 0
 
 
