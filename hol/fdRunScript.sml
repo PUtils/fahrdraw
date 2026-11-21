@@ -151,3 +151,154 @@ Proof
       >- (simp[lstep_def, kstep_def, thread_component_equality]) >>
       irule liter_steps >> rw[] >> first_x_assum irule >> simp[]]
 QED
+
+(* ---- Counting the steps ---- *)
+
+Theorem lstep_rank:
+  lstep env (x, m) (y, m') ==> trank env y < trank env x
+Proof
+  assume_tac (kstep_ranked |> REWRITE_RULE [ranked_def] |> Q.SPEC `x`) >> rw[lstep_def] >> fs[]
+QED
+
+Theorem rtc_nrc:
+  !a b. RTC (lstep env) a b ==> ?n. NRC (lstep env) n a b /\ n + trank env (FST b) <= trank env (FST a)
+Proof
+  ho_match_mp_tac relationTheory.RTC_INDUCT >> rw[]
+  >- (qexists_tac `0` >> simp[]) >>
+  qexists_tac `SUC n` >> simp[arithmeticTheory.NRC] >> conj_tac >- metis_tac[] >>
+  Cases_on `a` >> Cases_on `a'` >> imp_res_tac lstep_rank >> fs[]
+QED
+
+(* ---- A thread's own steps are the interpreter's schedule's ---- *)
+
+Theorem lstep_tstep:
+  lstep env (s.ls t, s.m) (y, m') ==>
+  tstep (kstep env) t s = s with <| ls := (t =+ y) s.ls ; m := m' |> /\
+  kstep env (s.ls t) <> ADone /\ !x. kstep env (s.ls t) <> ABar x
+Proof
+  rw[lstep_def, tstep_def] >> simp[gpuMachineTheory.sys_component_equality]
+QED
+
+Theorem seg_nrc:
+  !n s k y m'. NRC (lstep env) n (s.ls t, s.m) (y, m') /\ y.cont = [] /\ n <= k ==>
+               seg (kstep env) t k s = s with <| ls := (t =+ y) s.ls ; m := m' |>
+Proof
+  Induct
+  >- (rw[] >> `kstep env (s.ls t) = ADone` by simp[kstep_def] >>
+      Cases_on `k` >> simp[seg_def, gpuMachineTheory.sys_component_equality, APPLY_UPDATE_ID]) >>
+  rw[arithmeticTheory.NRC] >> Cases_on `k` >> fs[] >> Cases_on `z` >>
+  drule lstep_tstep >> strip_tac >>
+  simp[seg_def] >> Cases_on `kstep env (s.ls t)` >> fs[] >>
+  first_x_assum (qspecl_then [`s with <|ls := (t =+ q) s.ls; m := r|>`, `n'`, `y`, `m'`] mp_tac) >>
+  simp[APPLY_UPDATE_THM] >> rw[] >> simp[gpuMachineTheory.sys_component_equality, UPDATE_EQ]
+QED
+
+(* ---- A barrier-free dispatch: its threads one after another ---- *)
+
+Theorem run_kstep:
+  th.cont = Run b :: c /\ barrier_free b ==> kstep env th <> ADone /\ !x. kstep env th <> ABar x
+Proof
+  strip_tac >> simp[kstep_def] >> Cases_on `b` >> fs[barrier_free_def] >> rpt CASE_TAC >> simp[]
+QED
+
+Theorem done_kstep:
+  th.cont = [] ==> kstep env th = ADone
+Proof
+  simp[kstep_def]
+QED
+
+Theorem srank_pos:
+  !s. 1 <= srank env s
+Proof
+  Induct >> simp[srank_def]
+QED
+
+(* What each thread's run needs: from memory Q u holds of, thread u, started at the body, runs on its own to its end, leaving memory
+   Q (u + 1) holds of. *)
+Definition runs_def:
+  runs env kern N Q <=>
+    !u m. u < N /\ Q u m ==> ?y m'. RTC (lstep env) (init_thread kern u, m) (y, m') /\ y.cont = [] /\ Q (u + 1) m'
+End
+
+Theorem visit_seg:
+  runs env kern N Q /\ barrier_free kern.body /\ srank env kern.body <= k /\ t < N /\ s.ls t = init_thread kern t /\ Q t s.m ==>
+  ?y m'. y.cont = [] /\ Q (t + 1) m' /\ visit (kstep env) k t s = s with <| ls := (t =+ y) s.ls ; m := m' |>
+Proof
+  rw[runs_def] >> first_x_assum (qspecl_then [`t`, `s.m`] mp_tac) >> simp[] >> strip_tac >>
+  drule rtc_nrc >> simp[] >> strip_tac >>
+  `trank env (init_thread kern t) = srank env kern.body` by simp[init_thread_def, trank_def, frank_def] >>
+  qexistsl_tac [`y`, `m'`] >> simp[] >>
+  `(init_thread kern t).cont = [Run kern.body]` by simp[init_thread_def] >>
+  `kstep env (init_thread kern t) <> ADone /\ !x. kstep env (init_thread kern t) <> ABar x` by metis_tac[run_kstep] >>
+  simp[visit_def] >> Cases_on `kstep env (init_thread kern t)` >> fs[] >>
+  irule seg_nrc >> fs[] >> qexists_tac `n` >> fs[]
+QED
+
+Theorem sweep_seq:
+  !j t s. runs env kern N Q /\ barrier_free kern.body /\ srank env kern.body <= k /\ t + j <= N /\
+          (!i. i < j ==> s.ls (t + i) = init_thread kern (t + i)) /\ Q t s.m ==>
+          Q (t + j) (sweep (kstep env) k t j s).m /\
+          (!i. i < j ==> ((sweep (kstep env) k t j s).ls (t + i)).cont = []) /\
+          (!u. u < t \/ t + j <= u ==> (sweep (kstep env) k t j s).ls u = s.ls u)
+Proof
+  Induct >> simp[sweep_def] >> rpt gen_tac >> strip_tac >>
+  `s.ls t = init_thread kern t` by (first_x_assum (qspec_then `0` mp_tac) >> simp[]) >>
+  qspecl_then [`t`, `s`] mp_tac (Q.GENL [`t`, `s`] visit_seg) >> simp[] >> strip_tac >> simp[] >>
+  first_x_assum (qspecl_then [`t + 1`, `s with <|ls := (t =+ y) s.ls; m := m'|>`] mp_tac) >>
+  impl_tac >- (simp[APPLY_UPDATE_THM] >> rw[] >> first_x_assum (qspec_then `i + 1` mp_tac) >> simp[]) >>
+  strip_tac >> `t + SUC j = t + 1 + j` by decide_tac >> simp[] >> rpt conj_tac
+  >- (`j + (t + 1) = t + 1 + j` by decide_tac >> fs[])
+  >- (Cases >> rw[] >>
+      TRY (qpat_x_assum `!u. u < t + 1 \/ _ ==> _` (qspec_then `t` mp_tac) >> simp[APPLY_UPDATE_THM] >> NO_TAC) >>
+      qpat_x_assum `!i. i < j ==> _` (qspec_then `n` mp_tac) >> simp[ADD1])
+  >> rw[] >> qpat_x_assum `!u. u < t + 1 \/ _ ==> _` (qspec_then `u` mp_tac) >> simp[APPLY_UPDATE_THM]
+QED
+
+Theorem phases_seq:
+  runs env kern N Q /\ barrier_free kern.body /\ srank env kern.body <= k /\ 0 < gs /\ g * gs + gs <= N /\
+  (!i. i < gs ==> s.ls (g * gs + i) = init_thread kern (g * gs + i)) /\ Q (g * gs) s.m ==>
+  Q (g * gs + gs) (phases (kstep env) k gs g k s).m /\
+  (!u. u < g * gs \/ g * gs + gs <= u ==> (phases (kstep env) k gs g k s).ls u = s.ls u)
+Proof
+  strip_tac >> `1 <= k` by (qspec_then `kern.body` mp_tac srank_pos >> decide_tac) >> Cases_on `k` >> fs[] >>
+  `~group_done (kstep env) gs g s`
+    by (simp[group_done_def] >> qexists_tac `0` >> simp[] >>
+        qpat_x_assum `!i. i < gs ==> s.ls _ = _` (qspec_then `0` mp_tac) >> simp[] >> strip_tac >>
+        `(s.ls (g * gs)).cont = [Run kern.body]` by fs[init_thread_def] >>
+        qspecl_then [`s.ls (g * gs)`, `kern.body`, `[]`] mp_tac (Q.GENL [`th`, `b`, `c`] run_kstep) >> simp[]) >>
+  qspecl_then [`gs`, `g * gs`, `s`] mp_tac (Q.INST [`k` |-> `SUC n`] sweep_seq) >> simp[] >> strip_tac >>
+  simp[phases_def] >>
+  `group_done (kstep env) gs g (sweep (kstep env) (SUC n) (g * gs) gs s)` by (simp[group_done_def] >> metis_tac[done_kstep]) >>
+  Cases_on `n` >> fs[phases_def] >> metis_tac[]
+QED
+
+Theorem groups_seq:
+  !r g s. runs env kern N Q /\ barrier_free kern.body /\ srank env kern.body <= k /\ 0 < gs /\ (g + r) * gs <= N /\
+          (!u. g * gs <= u /\ u < N ==> s.ls u = init_thread kern u) /\ Q (g * gs) s.m ==>
+          Q ((g + r) * gs) (groups (kstep env) k gs g r s).m
+Proof
+  Induct >> simp[groups_def] >> rpt gen_tac >> strip_tac >>
+  qspecl_then [`g`, `s`] mp_tac (Q.GENL [`g`, `s`] phases_seq) >>
+  impl_tac >- (fs[RIGHT_ADD_DISTRIB, MULT_CLAUSES, ADD1] >> rw[] >> first_x_assum irule >> decide_tac) >> strip_tac >>
+  first_x_assum (qspecl_then [`g + 1`, `phases (kstep env) k gs g k s`] mp_tac) >>
+  impl_tac >- (fs[RIGHT_ADD_DISTRIB, MULT_CLAUSES, ADD1] >> rw[] >>
+               `(phases (kstep env) k gs g k s).ls u = s.ls u` by (first_x_assum irule >> decide_tac) >> simp[]) >>
+  simp[ADD1]
+QED
+
+(* A barrier-free dispatch leaves the memory its threads leave run one after another, each to its end. *)
+Theorem barrier_free_dispatch:
+  env = denv kern bufs handles bounds ngroups gs /\ barrier_free kern.body /\ 0 < gs /\
+  runs env kern (ngroups * gs) Q /\ Q 0 (buf_mem bufs) ==>
+  ?m. Q (ngroups * gs) m /\ dispatch kern bufs handles bounds ngroups gs = write_back m bufs
+Proof
+  strip_tac >> drule dispatch_sweep >> disch_then SUBST1_TAC >>
+  qexists_tac `(groups (kstep env) (dispatch_fuel env kern) gs 0 ngroups (init_sys kern bufs)).m` >> simp[] >>
+  Cases_on `ngroups = 0` >- simp[groups_def, init_sys_def] >>
+  `srank env kern.body <= dispatch_fuel env kern`
+    by (simp[dispatch_fuel_def] >> rw[denv_def] >>
+        `1 <= ngroups * gs` by (Cases_on `ngroups` >> Cases_on `gs` >> fs[MULT_CLAUSES]) >>
+        `1 * srank env kern.body <= ngroups * gs * srank env kern.body` by (irule LESS_MONO_MULT2 >> simp[]) >> fs[]) >>
+  qspecl_then [`ngroups`, `0`, `init_sys kern bufs`] mp_tac (Q.INST [`k` |-> `dispatch_fuel env kern`, `N` |-> `ngroups * gs`] groups_seq) >>
+  simp[init_sys_def]
+QED
