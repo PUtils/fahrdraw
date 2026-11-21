@@ -299,3 +299,39 @@ val step_run = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 
          pixst (th with regs := r') px py (pc + LENGTH (enc c)) (FST (cstep px py (p, mode) c)) (SND (cstep px py (p, mode) c)) /\
          !r. 18 < r ==> r' r = th.regs r``,
   Cases_on `c` >> FIRST (map MATCH_ACCEPT_TAC [step_clear, step_blend, step_rect, step_tri]));
+
+(* ---- The commands ---- *)
+
+val cmds_at_def = Define `
+  cmds_at cw pc [] = T /\
+  cmds_at cw pc (c :: cs) = (cmd_ok c /\ pc + LENGTH (enc c) <= LENGTH cw /\
+                             (!i. i < LENGTH (enc c) ==> EL (pc + i) cw = EL i (enc c)) /\
+                             cmds_at cw (pc + LENGTH (enc c)) cs)`;
+val clen_def = Define `clen cs = SUM (MAP (\c. LENGTH (enc c)) cs)`;
+val pixst_setreg = prove(``r <> 3 /\ r <> 4 /\ r <> 5 /\ r <> 10 /\ r <> 11 /\ r <> 16 /\ r <> 17 ==>
+   (pixst (setreg r v th) px py pc p mode <=> pixst th px py pc p mode)``,
+  rw[pixst_def, setreg_def, combinTheory.APPLY_UPDATE_THM]);
+val clen_cons = prove(``clen [] = 0 /\ clen (c :: cs) = LENGTH (enc c) + clen cs``, simp[clen_def]);
+(* The loop: every command, in order, done as the specification's fold does it. *)
+val loop_run = prove(``!cs pc p mode th i. cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\
+    cmds_at cw pc cs ==>
+    ?r'. liter 22 (\(th, m). bexec rk_step env th m) (LENGTH cs) i (th, m) = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + clen cs) (FST (FOLDL (cstep px py) (p, mode) cs))
+           (SND (FOLDL (cstep px py) (p, mode) cs)) /\
+         !r. 18 < r /\ r <> 22 ==> r' r = th.regs r``,
+  Induct >- (rw[liter_def, clen_cons] >> qexists_tac `th.regs` >>
+      `th with regs := th.regs = th` by simp[gpuMachineTheory.thread_component_equality] >> asm_rewrite_tac []) >>
+  rpt gen_tac >> rewrite_tac [cmds_at_def, listTheory.LENGTH, liter_def, clen_cons, listTheory.FOLDL] >> strip_tac >>
+  qabbrev_tac `th1 = setreg 22 (n2w i) th` >>
+  `pixst th1 px py pc p mode` by simp[Abbr `th1`, pixst_setreg] >>
+  qspecl_then [`th1`, `h`] mp_tac (Q.GENL [`th`, `c`] step_run) >>
+  (impl_tac >- (rpt conj_tac >> TRY (first_assum ACCEPT_TAC))) >>
+  strip_tac >> simp_tac std_ss [] >> asm_rewrite_tac [] >>
+  qabbrev_tac `st = cstep px py (p, mode) h` >>
+  `SND st <= 1` by (simp[Abbr `st`] >> irule cstep_mode >> simp[]) >>
+  first_x_assum (qspecl_then [`pc + LENGTH (enc h)`, `FST st`, `SND st`, `th1 with regs := r'`, `i + 1`] mp_tac) >>
+  (impl_tac >- simp[]) >> strip_tac >>
+  `th1 with <|regs := r''; regs := r'|> = th with regs := r''` by simp[Abbr `th1`, setreg_def, gpuMachineTheory.thread_component_equality] >>
+  `pc + (LENGTH (enc h) + clen cs) = pc + LENGTH (enc h) + clen cs` by decide_tac >>
+  qexists_tac `r''` >> fs[] >>
+  rpt strip_tac >> res_tac >> fs[Abbr `th1`, setreg_def, combinTheory.APPLY_UPDATE_THM]);
