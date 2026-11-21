@@ -135,3 +135,48 @@ val rect_run = prove(``cmdbuf env m cw /\ th.regs 5 = n2w pc /\ pc + 6 <= LENGTH
       asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w]) >>
   qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >>
   asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w]);
+
+(* ---- Triangles: the edge functions in words are the specification's in integers ---- *)
+
+val i2w_sub = prove(``(i2w a - i2w b : 'a word) = i2w (a - b)``,
+  `a = (a - b) + b` by intLib.ARITH_TAC >> pop_assum (fn th => CONV_TAC (LAND_CONV (LAND_CONV (REWRITE_CONV [Once th])))) >>
+  rewrite_tac[GSYM integer_wordTheory.word_i2w_add, wordsTheory.WORD_ADD_SUB]);
+val prod_bound = prove(``ABS (x:int) <= 32767 /\ ABS y <= 32767 ==> ABS (x * y) <= 1073676289``,
+  rw[GSYM integerTheory.INT_ABS_MUL] >>
+  `?n. ABS x = &n` by metis_tac[integerTheory.INT_ABS_POS, integerTheory.NUM_POSINT_EXISTS] >>
+  `?k. ABS y = &k` by metis_tac[integerTheory.INT_ABS_POS, integerTheory.NUM_POSINT_EXISTS] >>
+  fs[integerTheory.INT_MUL, integerTheory.INT_LE] >>
+  `n * k <= 32767 * 32767` by (irule LESS_MONO_MULT2 >> simp[]) >> fs[]);
+val in_range = prove(``ABS (i:int) <= 2147352578 ==> INT_MIN (:32) <= i /\ i <= INT_MAX (:32)``,
+  rw[wordsTheory.INT_MIN_def, wordsTheory.INT_MAX_def] >> intLib.ARITH_TAC);
+val wlt = prove(``INT_MIN (:32) <= a /\ a <= INT_MAX (:32) /\ INT_MIN (:32) <= b /\ b <= INT_MAX (:32) ==>
+   ((i2w a : word32) < i2w b <=> a < b) /\ ((i2w a : word32) <= i2w b <=> a <= b) /\ ((i2w a : word32) = i2w b <=> a = b)``,
+  strip_tac >> rw[integer_wordTheory.WORD_LTi, integer_wordTheory.WORD_LEi, integer_wordTheory.w2i_i2w] >>
+  eq_tac >> rw[] >> metis_tac[INST_TYPE [alpha |-> ``:32``] integer_wordTheory.w2i_i2w]);
+val b2w_or = prove(``(b2w a || b2w b) = b2w (a \/ b)``, Cases_on `a` >> Cases_on `b` >> rewrite_tac[b2w_def] >> EVAL_TAC);
+val b2w_i = prove(``b2w a = i2w (if a then 1 else 0) : word32``, Cases_on `a` >> rewrite_tac[b2w_def] >> EVAL_TAC);
+val inside_w = prove(``ax < 32768 /\ ay < 32768 /\ bx < 32768 /\ by < 32768 /\ px < 32768 /\ py < 32768 ==>
+  (b2w ((1w - (b2w ((n2w by - n2w ay : word32) < 0w) || (b2w ((n2w by - n2w ay : word32) = 0w) && b2w (0w < (n2w bx - n2w ax : word32))))) <=
+        ((n2w bx - n2w ax) * (n2w py - n2w ay) - (n2w by - n2w ay) * (n2w px - n2w ax : word32))) : word32) =
+  b2w (inside (&ax) (&ay) (&bx) (&by) (&px) (&py))``,
+  strip_tac >> rewrite_tac [b2w_and, b2w_or] >>
+  `(0w : word32) = i2w 0 /\ (1w : word32) = i2w 1` by EVAL_TAC >> asm_rewrite_tac [] >>
+  rewrite_tac [GSYM integer_wordTheory.i2w_pos, i2w_sub, integer_wordTheory.word_i2w_mul] >>
+  `ABS (&by - &ay : int) <= 32767 /\ ABS (&bx - &ax : int) <= 32767 /\ ABS (&py - &ay : int) <= 32767 /\ ABS (&px - &ax : int) <= 32767`
+             by (rw[] >> intLib.ARITH_TAC) >>
+  `ABS ((&bx - &ax) * (&py - &ay) : int) <= 1073676289 /\ ABS ((&by - &ay) * (&px - &ax) : int) <= 1073676289` by metis_tac[prod_bound] >>
+  `ABS ((&bx - &ax) * (&py - &ay) - (&by - &ay) * (&px - &ax) : int) <= 2147352578` by intLib.ARITH_TAC >>
+  `!i. ABS (i : int) <= 2147352578 ==> INT_MIN (:32) <= i /\ i <= INT_MAX (:32)` by metis_tac[in_range] >>
+  qabbrev_tac `E = (&bx - &ax) * (&py - &ay) - (&by - &ay) * (&px - &ax) : int` >>
+  qabbrev_tac `dy = &by - &ay : int` >> qabbrev_tac `dx = &bx - &ax : int` >>
+  map_every (fn t => mp_tac (Q.INST [`i` |-> t] in_range) >> (impl_tac >- (fs[] >> intLib.ARITH_TAC)) >> strip_tac)
+    [`dy`, `dx`, `E`, `0`, `1`] >>
+  AP_TERM_TAC >>
+  `(i2w dy < i2w 0 : word32 <=> dy < 0) /\ ((i2w dy : word32) = i2w 0 <=> dy = 0) /\ (i2w 0 < i2w dx : word32 <=> 0 < dx)` by metis_tac[wlt] >>
+  asm_rewrite_tac [] >> rewrite_tac [b2w_i, i2w_sub] >>
+  simp_tac std_ss [inside_def, top_left_def, GSYM edge_def] >>
+  `edge (&ax) (&ay) (&bx) (&by) (&px) (&py) = E` by simp[edge_def, Abbr `E`] >>
+  `&by - &ay = dy /\ &bx - &ax = dx` by simp[Abbr `dy`, Abbr `dx`] >> asm_rewrite_tac [] >>
+  Cases_on `dy < 0 \/ dy = 0 /\ 0 < dx` >> asm_rewrite_tac [] >> simp_tac std_ss [] >>
+  `(i2w (1 - 1) : word32) = i2w 0 /\ (i2w (1 - 0) : word32) = i2w 1` by (conj_tac >> AP_TERM_TAC >> intLib.ARITH_TAC) >> asm_rewrite_tac [] >>
+  metis_tac[wlt, integerTheory.INT_LE_LT, intLib.ARITH_PROVE ``(1 <= x <=> 0 < x:int)``]);
