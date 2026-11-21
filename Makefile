@@ -13,6 +13,8 @@ build/fdinterp: $(NF)/test/harness_load.pnk $(NF)/gpu.pnk $(NF)/gpuops.pnk $(NF)
 	cc -O2 -o $@ build/fdinterp.S $(NF)/test/harness_ffi.c "$(CAKE)/basis_ffi.c"
 
 test: build/fdinterp
+	tools/fahrdraw kernel --words build/check.fgk && cmp build/check.fgk kernel/raster.fgk   # the shipped words are the generator's
+	tools/fahrdraw kernel --hol-words build/fdWordsScript.sml && cmp build/fdWordsScript.sml hol/fdWordsScript.sml
 	python3 tests/test_rule.py
 	python3 tests/test_raster.py
 

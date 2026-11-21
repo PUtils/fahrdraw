@@ -18,7 +18,7 @@ make                             # builds FahrGPU's interpreter with the loader 
 tools/fahrdraw demo -o demo.fdc
 tools/fahrdraw render demo.fdc -o demo.ppm
 make test
-cd hol && $HOLDIR/bin/Holmake    # the proofs; HOLDIR is HOL4 at the version nanoFahr pins
+cd hol && $HOLDIR/bin/Holmake    # the proofs; HOL4 and CakeML (HOLDIR, CAKEMLDIR) at the versions nanoFahr pins
 ```
 
 | Piece | What it is |
@@ -27,6 +27,7 @@ cd hol && $HOLDIR/bin/Holmake    # the proofs; HOLDIR is HOL4 at the version nan
 | [`tools/fdtools/reference.py`](tools/fdtools/reference.py) | The specification, run: what image a command buffer draws, pixel by pixel |
 | [`tools/fdtools/kernel.py`](tools/fdtools/kernel.py) | The raster kernel, from which its loader words and its HOL term are both written |
 | [`kernel/raster.fgk`](kernel/raster.fgk) | The kernel's words, as nanoFahr's loader reads them |
+| [`hol/fdWordsScript.sml`](hol/fdWordsScript.sml) | The shipped words, proved to decode to the kernel the proofs are about |
 | [`hol/fdKernelScript.sml`](hol/fdKernelScript.sml) | The kernel as a statement of FahrGPU's definition, for the proofs; it builds against nanoFahr's `gpuMachine` |
 | [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `kernel` |
 
@@ -50,8 +51,10 @@ It is built from:
 - **The specification** ([`hol/fdSpecScript.sml`](hol/fdSpecScript.sml)): the command format decoded, and `draw`, which agrees with
   the Python reference on the scenes evaluated in both.
 
-Not yet proved: that the loader words in `kernel/raster.fgk` decode to the HOL term the proofs are about. Both are written by one
-generator from one source, and the interpreter tests run the words.
+**`raster_words_load`** ([`hol/fdWordsScript.sml`](hol/fdWordsScript.sml)): the words in [`kernel/raster.fgk`](kernel/raster.fgk),
+read from that file into HOL, decode under nanoFahr's `dkernel` to exactly the kernel `raster_correct` is about. nanoFahr's
+`load_correct` proves its loader, `gpuload.pnk`, builds what `dkernel` decodes; so the words this library ships, loaded by FahrGPU,
+are the proved kernel. Building the proofs builds nanoFahr's loader theory in the submodule first, which needs CakeML (`CAKEMLDIR`).
 
 ## Tested
 

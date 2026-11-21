@@ -45,6 +45,7 @@ def main():
     r = sub.add_parser('render'); r.add_argument('cmds'); r.add_argument('-o', required=True)
     d = sub.add_parser('demo'); d.add_argument('-o', required=True)
     k = sub.add_parser('kernel'); k.add_argument('--words'); k.add_argument('--hol')
+    k.add_argument('--hol-words', help='write the words of the --words file (or kernel/raster.fgk) as a HOL theory')
     a = ap.parse_args()
     if a.cmd == 'render':
         words = read_words(a.cmds)
@@ -63,6 +64,19 @@ def main():
             open(a.words, 'wb').write(struct.pack('<%dI' % len(ws), *ws))
         if a.hol:
             open(a.hol, 'w').write(kernel.hol_theory())
+        if a.hol_words:
+            src = a.words or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel', 'raster.fgk')
+            ws = read_words(src)
+            lines = [' '.join('%dw;' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
+            lines[-1] = lines[-1].rstrip(';')
+            open(a.hol_words, 'w').write('\n'.join([
+                "(* The raster kernel's words, as kernel/raster.fgk holds them, read from that file by `tools/fahrdraw kernel --hol-words`, and",
+                "   proved to be what nanoFahr's loader decodes to the kernel the proofs are about. nanoFahr's load_correct proves its loader",
+                "   (gpuload.pnk) builds exactly what dkernel decodes, so these words, loaded, are the kernel raster_correct is about. *)",
+                'Theory fdWords', 'Ancestors', '  fdKernel gpuLoad', 'Libs', '  wordsLib', '',
+                'Definition raster_words_def:', '  raster_words : word32 list = ['] + ['    ' + l for l in lines] + ['  ]', 'End', '',
+                'Theorem raster_words_load:', '  dkernel raster_words = SOME raster_kernel', 'Proof',
+                '  EVAL_TAC', 'QED', '']))
     return 0
 
 

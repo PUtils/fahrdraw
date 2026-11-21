@@ -1,1 +1,2 @@
-INCLUDES = ../third_party/nanoFahr/hol/gpu
+INCLUDES = ../third_party/nanoFahr/hol/gpu ../third_party/nanoFahr/hol/gpu/interp $(CAKEMLDIR)/pancake/semantics $(CAKEMLDIR)/pancake/parser $(CAKEMLDIR)/misc
+HOLHEAP = $(CAKEMLDIR)/misc/cakeml-heap
