@@ -229,3 +229,73 @@ val tri_run = prove(``cmdbuf env m cw /\ th.regs 5 = n2w pc /\ pc + 8 <= LENGTH 
   TRY (Cases_on `E < 0` >> asm_rewrite_tac [] >> simp_tac kss [combinTheory.APPLY_UPDATE_THM] >>
        asm_simp_tac kss [inside_w] >> rewrite_tac [b2w_and, b2w_ne]) >>
   fin);
+
+(* ---- One command ---- *)
+
+val enc_def = Define `
+  enc (Clear c) = [1w; c] /\
+  enc (Rect x0 y0 x1 y1 c) = [2w; n2w x0; n2w y0; n2w x1; n2w y1; c] /\
+  enc (Tri x0 y0 x1 y1 x2 y2 c) = [3w; n2w x0; n2w y0; n2w x1; n2w y1; n2w x2; n2w y2; c] /\
+  enc (Blend m) = [4w; n2w m] : word32 list`;
+val cmd_ok_def = Define `
+  cmd_ok (Clear c) = premul c /\
+  cmd_ok (Rect x0 y0 x1 y1 c) = (x0 <= 2048 /\ y0 <= 2048 /\ x1 <= 2048 /\ y1 <= 2048 /\ premul c) /\
+  cmd_ok (Tri x0 y0 x1 y1 x2 y2 c) = (x0 < 32768 /\ y0 < 32768 /\ x1 < 32768 /\ y1 < 32768 /\ x2 < 32768 /\ y2 < 32768 /\ premul c) /\
+  cmd_ok (Blend m) = (m <= 1)`;
+val pixst_def = Define `
+  pixst th px py pc p mode <=>
+    th.regs 10 = n2w px /\ th.regs 11 = n2w py /\ th.regs 17 = n2w (16 * px + 8) /\ th.regs 16 = n2w (16 * py + 8) /\
+    th.regs 5 = n2w pc /\ th.regs 3 = p /\ th.regs 4 = n2w mode`;
+val cstep_mode = prove(``cmd_ok c /\ mode <= 1 ==> SND (cstep px py (p, mode) c) <= 1``,
+  Cases_on `c` >> rw[cstep_def, cmd_ok_def]);
+fun steptac part n =
+  rewrite_tac [enc_def, cmd_ok_def, listTheory.LENGTH] >> CONV_TAC evc >> strip_tac >>
+  map_every (fn k => qpat_assum `!i. i < _ ==> EL (pc + i) cw = _` (qspec_then [QUOTE (Int.toString k)] (assume_tac o SIMP_RULE (srw_ss()) [])))
+    (List.tabulate (n, fn k => k)) >>
+  mp_tac (Q.INST [`j` |-> `pc`] load_cmd) >> (impl_tac >- (asm_simp_tac std_ss [] >> decide_tac)) >> strip_tac >>
+  qpat_x_assum `pixst _ _ _ _ _ _` (strip_assume_tac o REWRITE_RULE [pixst_def]) >>
+  asm_simp_tac kss (rk_step_def :: run_rw3) >> CONV_TAC evc >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM] >>
+  CONV_TAC evc >> simp_tac kss [];
+fun steptac2 part =
+  qmatch_goalsub_abbrev_tac `bexec _ env TH m` >> mp_tac (Q.INST [`th` |-> `TH`] part) >>
+  (impl_tac >- asm_simp_tac kss [Abbr `TH`, combinTheory.APPLY_UPDATE_THM]) >> strip_tac >> asm_simp_tac kss [Abbr `TH`] >>
+  qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >>
+  asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, cstep_def, wordsTheory.word_add_n2w, pixst_def] >>
+  rpt strip_tac >> qpat_x_assum `!r. r <> _ /\ _ ==> _` (qspec_then `r` mp_tac) >>
+  (impl_tac >- decide_tac) >> `18 <> r` by decide_tac >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM];
+val step_clear = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Clear col) /\
+    pc + LENGTH (enc (Clear col)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Clear col)) ==> EL (pc + i) cw = EL i (enc (Clear col))) ==>
+    ?r'. bexec rk_step env th m = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Clear col))) (FST (cstep px py (p, mode) (Clear col)))
+           (SND (cstep px py (p, mode) (Clear col))) /\
+         !r. 18 < r ==> r' r = th.regs r``,
+  steptac clear_run 2 >> steptac2 clear_run);
+val step_blend = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Blend md) /\
+    pc + LENGTH (enc (Blend md)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Blend md)) ==> EL (pc + i) cw = EL i (enc (Blend md))) ==>
+    ?r'. bexec rk_step env th m = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Blend md))) (FST (cstep px py (p, mode) (Blend md)))
+           (SND (cstep px py (p, mode) (Blend md))) /\
+         !r. 18 < r ==> r' r = th.regs r``,
+  steptac blend_run 2 >> steptac2 blend_run);
+val step_rect = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Rect x0 y0 x1 y1 col) /\
+    pc + LENGTH (enc (Rect x0 y0 x1 y1 col)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Rect x0 y0 x1 y1 col)) ==> EL (pc + i) cw = EL i (enc (Rect x0 y0 x1 y1 col))) ==>
+    ?r'. bexec rk_step env th m = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Rect x0 y0 x1 y1 col))) (FST (cstep px py (p, mode) (Rect x0 y0 x1 y1 col)))
+           (SND (cstep px py (p, mode) (Rect x0 y0 x1 y1 col))) /\
+         !r. 18 < r ==> r' r = th.regs r``,
+  steptac rect_run 6 >> steptac2 rect_run);
+val step_tri = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Tri x0 y0 x1 y1 x2 y2 col) /\
+    pc + LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col)) ==> EL (pc + i) cw = EL i (enc (Tri x0 y0 x1 y1 x2 y2 col))) ==>
+    ?r'. bexec rk_step env th m = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col))) (FST (cstep px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 col)))
+           (SND (cstep px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 col))) /\
+         !r. 18 < r ==> r' r = th.regs r``,
+  steptac tri_run 8 >> steptac2 tri_run);
+
+(* One step of the loop: the command at pc, whichever it is, done as the specification's cstep does it. *)
+val step_run = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok c /\
+    pc + LENGTH (enc c) <= LENGTH cw /\ (!i. i < LENGTH (enc c) ==> EL (pc + i) cw = EL i (enc c)) ==>
+    ?r'. bexec rk_step env th m = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + LENGTH (enc c)) (FST (cstep px py (p, mode) c)) (SND (cstep px py (p, mode) c)) /\
+         !r. 18 < r ==> r' r = th.regs r``,
+  Cases_on `c` >> FIRST (map MATCH_ACCEPT_TAC [step_clear, step_blend, step_rect, step_tri]));
