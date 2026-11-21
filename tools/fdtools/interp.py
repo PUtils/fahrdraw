@@ -1,0 +1,48 @@
+"""Running a command buffer through the raster kernel on FahrGPU's interpreter: nanoFahr's proved gpu.pnk, with its loader, compiled
+into build/fdinterp by `make`. Each dispatch is one line to the harness: the kernel's words, the buffers and the arena, laid out as
+nanoFahr's loader test lays them out; the harness loads the kernel, lays out the dispatch, runs it and prints every cell."""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'third_party', 'nanoFahr', 'hol', 'gpu', 'interp', 'test'))
+from check import line_of, regs_of, sdepth          # noqa: E402
+from checkload import image as cells_of, scells     # noqa: E402
+
+from . import kernel                                  # noqa: E402
+from .commands import check                           # noqa: E402
+
+VM = os.path.join(ROOT, 'build', 'fdinterp')
+GS = 64
+
+
+def layout(words, img, body=None):
+    """One harness line for a dispatch of the raster kernel: the command buffer, then the image."""
+    body = body or kernel.raster()
+    w, h, cmds = check(words)
+    kw = kernel.words(body)
+    nr = max(regs_of(body, set()) | {-1}) + 1
+    ng = (w * h + GS - 1) // GS
+    cap = 8 + scells(body)
+    asz = GS * nr + GS * sdepth(body) * 5 + GS
+    cells, where = cells_of(kw, cap, asz, [list(words), list(img)], [0, 1], [len(cmds)], ng, GS)
+    return line_of(cells), where
+
+
+def run(jobs, body=None):
+    """jobs: (words, image) pairs. The images the interpreter leaves, in order; None for a dispatch the loader or prep refused."""
+    lines, wheres = [], []
+    for words, img in jobs:
+        line, where = layout(words, img, body)
+        lines.append(line)
+        wheres.append((where[1], len(img)))
+    out = subprocess.run([VM], input='\n'.join(lines) + '\n', capture_output=True, text=True, timeout=3600)
+    got = out.stdout.splitlines()
+    if len(got) != len(jobs):
+        raise RuntimeError('interpreter gave %d results for %d dispatches: %s' % (len(got), len(jobs), out.stderr[-300:]))
+    res = []
+    for g, (at, n) in zip(got, wheres):
+        cells = [int(x, 16) for x in g.split()]
+        res.append([cells[at // 8 + i] for i in range(n)] if cells[33] == 3 else None)
+    return res

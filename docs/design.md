@@ -1,7 +1,7 @@
 # fahrdraw: design
 
 Step 4 of nanoFahr's [graphics design](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md): the rendering library
-over FahrGPU, so that every platform draws. This page is the plan; nothing in it is built yet.
+over FahrGPU, so that every platform draws. This page is the plan; the README says what of it is built.
 
 ## What is wanted
 
@@ -18,7 +18,8 @@ result depends on the card.
 
 - **A pixel is one 32-bit word:** red in the low byte, then green, blue and alpha, as nanoFahr's gradient example writes it. Colours are
   premultiplied by alpha, so blending is one integer formula.
-- **Coordinates are fixed-point:** 28 bits of integer and 4 of fraction, signed, so a vertex can sit between pixels and still be exact.
+- **Coordinates are fixed-point:** 4 bits of fraction, so a vertex can sit between pixels and still be exact. An image is at most
+  2048 pixels a side and a vertex lies in it, so every edge function's products fit in 32 bits, which is what the kernel computes in.
 - **Coverage is decided at pixel centres** by integer edge functions, with the top-left fill rule: a pixel on an edge shared by two
   triangles is drawn by exactly one of them.
 - **Blending is source-over on premultiplied colour,** each channel `s + d * (255 - sa) / 255` with the division rounded as the
@@ -30,7 +31,7 @@ A command buffer is FahrGPU words, the same in every language:
 
 | Words | Meaning |
 |---|---|
-| `0x57524446` (`FDRW`), version, count | The header |
+| `0x57524446` (`FDRW`), version, count, width, height | The header: the size is here because a kernel cannot read a dispatch's bounds; the count is the one bound, and drives the kernel's loop |
 | `1, colour` | Clear every pixel |
 | `2, x0, y0, x1, y1, colour` | A rectangle, pixel coordinates, `x0 <= x < x1`, `y0 <= y < y1` |
 | `3, x0, y0, x1, y1, x2, y2, colour` | A triangle, fixed-point vertices, either winding |
@@ -92,6 +93,7 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 ## Order
 
 1. The specification, the per-pixel kernel for clear, rectangles, triangles and blending, the Python reference and `render` to PPM.
+   **Done,** but for the specification in HOL, which comes with the proofs.
 2. `pointwise_dispatch` and `raster_correct`.
 3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest.
 4. Images and sampling; tiles; text.

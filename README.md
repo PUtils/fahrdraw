@@ -4,8 +4,45 @@ A rendering library for [FahrGPU](https://github.com/PUtils/nanoFahr/blob/main/d
 nanoFahr: draw commands in, a display buffer of pixels out, the same image on every GPU and on FahrGPU's interpreter on the CPU. The
 core is proved, and it is called from many languages through one flat C ABI, as [Dragoman](https://github.com/Pr1nted/dragoman) is.
 
-**Status: design.** Nothing is built yet. [docs/design.md](docs/design.md) is the plan; this page will say what is proved and tested
-as it is.
+**Status: milestone 1 of [the plan](docs/design.md).** The raster kernel draws clear, rectangles, triangles and blending on FahrGPU's
+interpreter, exactly as the specification does, on thousands of random scenes. Nothing is proved yet: that is milestone 2.
+
+<img src="docs/demo.png" alt="The demo scene, drawn by the kernel on FahrGPU's interpreter" width="384">
+
+## Trying it
+
+```bash
+git submodule update --init      # nanoFahr, pinned: FahrGPU's definition and its interpreter
+make                             # builds FahrGPU's interpreter with the loader (needs CakeML's cake; CAKE=its directory)
+tools/fahrdraw demo -o demo.fdc
+tools/fahrdraw render demo.fdc -o demo.ppm
+make test
+```
+
+| Piece | What it is |
+|---|---|
+| [`tools/fdtools/commands.py`](tools/fdtools/commands.py) | The command format: the encoder, and the checker that refuses any buffer the kernel must not see |
+| [`tools/fdtools/reference.py`](tools/fdtools/reference.py) | The specification, run: what image a command buffer draws, pixel by pixel |
+| [`tools/fdtools/kernel.py`](tools/fdtools/kernel.py) | The raster kernel, from which its loader words and its HOL term are both written |
+| [`kernel/raster.fgk`](kernel/raster.fgk) | The kernel's words, as nanoFahr's loader reads them |
+| [`hol/fdKernelScript.sml`](hol/fdKernelScript.sml) | The kernel as a statement of FahrGPU's definition, for the proofs; it builds against nanoFahr's `gpuMachine` |
+| [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `kernel` |
+
+## Tested
+
+- **The kernel against the specification:** [`tests/test_raster.py`](tests/test_raster.py) runs random scenes through the kernel on
+  FahrGPU's interpreter (nanoFahr's proved `gpu.pnk`, with its loader) and compares every pixel with the reference: rectangles,
+  triangles of either winding, degenerate ones, vertices at the ends of the fixed-point range, translucent tilings, blend modes
+  switched midway, and images that start non-zero. Two scenes run source-over for every source alpha against every destination
+  value, through rectangles and through triangles. 4,506 scenes over three seeds, no difference.
+- **The fill rule:** [`tests/test_rule.py`](tests/test_rule.py) tiles images with triangle fans and grids, edges through pixel
+  centres included, and every pixel is drawn exactly once.
+- **The tests catch bugs:** [`tests/test_mutants.py`](tests/test_mutants.py) plants one bug at a time in the kernel (a comparison
+  made strict or not, signed made unsigned, a rounding term or an offset off by one). Of 40, all are caught but two that cannot
+  change a pixel: a thread one past the image, whose load and store are outside it, and an edge test that differs only for a
+  triangle with two equal vertices, which is never drawn.
+- **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,
+  and coordinates out of range.
 
 ## What it is
 

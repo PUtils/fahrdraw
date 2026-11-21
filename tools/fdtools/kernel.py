@@ -1,0 +1,160 @@
+"""fahrdraw's raster kernel, as a FahrGPU statement, and its two outputs: the loader's words (gpuload.pnk's format) and the HOL term of
+FahrGPU's `stmt` type, which the proofs are about.
+
+One thread per pixel: thread t draws pixel (t mod W, t div W). It reads the pixel, runs every command in order in a loop bounded by
+the dispatch's one bound (the command count), and stores the pixel once. Buffer 0 is the command buffer, buffer 1 the image.
+
+Statements and expressions are tuples, as nanoFahr's interpreter tests write them: ('Set', r, e), ('Load', r, ('Buf', b), e),
+('Bin', op, e1, e2), ...
+"""
+
+ADD, SUB, MUL, UDIV, UREM, AND, OR, SHL, SHR, EQ, NE, ULT, SLT, ULE, SLE = 0, 1, 2, 3, 5, 7, 8, 10, 11, 13, 14, 15, 16, 17, 18
+BINOP = ['IAdd', 'ISub', 'IMul', 'UDiv', 'SDiv', 'URem', 'SRem', 'IAnd', 'IOr', 'IXor', 'IShl', 'UShr', 'SShr',
+         'IEq', 'INe', 'ULt', 'SLt', 'ULe', 'SLe']
+
+CMDS, IMAGE = ('Buf', 0), ('Buf', 1)
+SKIP = ('Skip',)
+
+
+def c(v): return ('Const', v & 0xFFFFFFFF)
+def b(op, x, y): return ('Bin', op, x, y)
+
+
+class Regs:
+    """Named registers, numbered in the order they are first named."""
+    def __init__(self): self.n = {}
+    def __getitem__(self, name):
+        if name not in self.n: self.n[name] = len(self.n)
+        return ('Reg', self.n[name])
+    def num(self, name):
+        self[name]
+        return self.n[name]
+
+
+def seq(*ss):
+    ss = [s for s in ss if s != SKIP] or [SKIP]
+    out = ss[-1]
+    for s in reversed(ss[:-1]): out = ('Seq', s, out)
+    return out
+
+
+def iff(e, s1, s2=SKIP): return ('If', e, s1, s2)
+
+
+def raster():
+    R = Regs()
+    def set_(name, e): return ('Set', R.num(name), e)
+    def load(name, buf, e): return ('Load', R.num(name), buf, e)
+    def arg(name, k): return load(name, CMDS, b(ADD, R['pc'], c(k)))
+    def chan(x, i): return b(AND, b(SHR, x, c(8 * i)), c(255))
+
+    # Source-over of col onto p, premultiplied, each channel s + (d * (255 - sa) + 127) / 255.
+    over = [set_('inv', b(SUB, c(255), b(SHR, R['col'], c(24)))), set_('q', c(0))]
+    for i in range(4):
+        over.append(set_('q', b(OR, R['q'], b(SHL, b(ADD, chan(R['col'], i),
+                                                   b(UDIV, b(ADD, b(MUL, chan(R['p'], i), R['inv']), c(127)), c(255))), c(8 * i)))))
+    over.append(set_('p', R['q']))
+    paint = iff(b(EQ, R['mode'], c(0)), set_('p', R['col']), seq(*over))
+
+    # A rectangle: x0 <= px < x1 and y0 <= py < y1, as 0/1 values anded together.
+    rect = seq(arg('x0', 1), arg('y0', 2), arg('x1', 3), arg('y1', 4), arg('col', 5),
+               iff(b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], R['x1'])),
+                        b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], R['y1']))), paint),
+               set_('pc', b(ADD, R['pc'], c(6))))
+
+    # A triangle: wound so its area is positive, then inside each edge, a point on an edge inside only if the edge is top-left.
+    def edge(ax, ay, bx, by):
+        return b(SUB, b(MUL, b(SUB, R[bx], R[ax]), b(SUB, R['cy'], R[ay])), b(MUL, b(SUB, R[by], R[ay]), b(SUB, R['cx'], R[ax])))
+    def bias(ax, ay, bx, by):
+        dy, dx = b(SUB, R[by], R[ay]), b(SUB, R[bx], R[ax])
+        top_left = b(OR, b(SLT, dy, c(0)), b(AND, b(EQ, dy, c(0)), b(SLT, c(0), dx)))
+        return b(SUB, c(1), top_left)                      # 0 for a top-left edge, 1 otherwise: inside iff bias <= e
+    def inside(ax, ay, bx, by):
+        return b(SLE, bias(ax, ay, bx, by), edge(ax, ay, bx, by))
+    area = b(SUB, b(MUL, b(SUB, R['x1'], R['x0']), b(SUB, R['y2'], R['y0'])), b(MUL, b(SUB, R['y1'], R['y0']), b(SUB, R['x2'], R['x0'])))
+    tri = seq(arg('x0', 1), arg('y0', 2), arg('x1', 3), arg('y1', 4), arg('x2', 5), arg('y2', 6), arg('col', 7),
+              set_('a', area),
+              iff(b(NE, R['a'], c(0)), seq(
+                  iff(b(SLT, R['a'], c(0)), seq(set_('tmp', R['x1']), set_('x1', R['x2']), set_('x2', R['tmp']),
+                                                 set_('tmp', R['y1']), set_('y1', R['y2']), set_('y2', R['tmp']))),
+                  iff(b(AND, b(AND, inside('x0', 'y0', 'x1', 'y1'), inside('x1', 'y1', 'x2', 'y2')), inside('x2', 'y2', 'x0', 'y0')),
+                      paint))),
+              set_('pc', b(ADD, R['pc'], c(8))))
+
+    clear = seq(arg('col', 1), set_('p', R['col']), set_('pc', b(ADD, R['pc'], c(2))))
+    blend = seq(arg('mode', 1), set_('pc', b(ADD, R['pc'], c(2))))
+
+    step = seq(load('op', CMDS, R['pc']),
+               iff(b(EQ, R['op'], c(1)), clear,
+                   iff(b(EQ, R['op'], c(2)), rect,
+                       iff(b(EQ, R['op'], c(3)), tri,
+                           iff(b(EQ, R['op'], c(4)), blend)))))
+
+    body = seq(set_('t', ('GlobalId',)),
+               load('w', CMDS, c(3)), load('h', CMDS, c(4)),
+               iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
+                   set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
+                   set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
+                   load('p', IMAGE, R['t']),
+                   set_('mode', c(0)), set_('pc', c(5)),
+                   ('Loop', R.num('i'), 0, step),
+                   ('Store', IMAGE, R['t'], R['p']))))
+    return body
+
+
+# ---- The loader's words ----
+
+ETAG = {'Const': 0, 'Reg': 1, 'GlobalId': 2, 'LocalId': 3, 'GroupId': 4, 'GroupSize': 5, 'NumGroups': 6, 'Un': 7, 'Bin': 8}
+spc = lambda sp: 0 if sp[0] == 'Shared' else sp[1] + 1
+
+
+def enc_e(e):
+    t = e[0]
+    if t in ('Const', 'Reg'): return [ETAG[t], e[1]]
+    if t == 'Un': return [7, e[1]] + enc_e(e[2])
+    if t == 'Bin': return [8, e[1]] + enc_e(e[2]) + enc_e(e[3])
+    return [ETAG[t]]
+
+
+def enc_s(s):
+    k = s[0]
+    if k == 'Skip': return [0]
+    if k == 'Barrier': return [5]
+    if k == 'Set': return [1, s[1]] + enc_e(s[2])
+    if k == 'Load': return [2, s[1], spc(s[2])] + enc_e(s[3])
+    if k == 'Store': return [3, spc(s[1])] + enc_e(s[2]) + enc_e(s[3])
+    if k == 'Atomic': return [4, s[1], spc(s[2])] + enc_e(s[3]) + enc_e(s[4])
+    if k == 'Seq': return [6] + enc_s(s[1]) + enc_s(s[2])
+    if k == 'If': return [7] + enc_e(s[1]) + enc_s(s[2]) + enc_s(s[3])
+    if k == 'Loop': return [8, s[1], s[2]] + enc_s(s[3])
+    raise ValueError(k)
+
+
+def words(body, shared=0):
+    """The kernel's words: the workgroup memory's size, then the body."""
+    return [shared] + enc_s(body)
+
+
+# ---- The HOL term ----
+
+def hol_e(e):
+    t = e[0]
+    if t == 'Const': return '(Const %dw)' % e[1]
+    if t == 'Reg': return '(Reg %d)' % e[1]
+    if t == 'Bin': return '(Bin %s %s %s)' % (BINOP[e[1]], hol_e(e[2]), hol_e(e[3]))
+    return t
+
+
+def hol_sp(sp): return 'Shared' if sp[0] == 'Shared' else '(Buf %d)' % sp[1]
+
+
+def hol_s(s, ind=0):
+    k, pad = s[0], '\n' + '  ' * (ind + 1)
+    if k in ('Skip', 'Barrier'): return k
+    if k == 'Set': return '(Set %d %s)' % (s[1], hol_e(s[2]))
+    if k == 'Load': return '(Load %d %s %s)' % (s[1], hol_sp(s[2]), hol_e(s[3]))
+    if k == 'Store': return '(Store %s %s %s)' % (hol_sp(s[1]), hol_e(s[2]), hol_e(s[3]))
+    if k == 'Seq': return '(Seq %s%s%s)' % (hol_s(s[1], ind + 1), pad, hol_s(s[2], ind + 1))
+    if k == 'If': return '(If %s%s%s%s%s)' % (hol_e(s[1]), pad, hol_s(s[2], ind + 1), pad, hol_s(s[3], ind + 1))
+    if k == 'Loop': return '(Loop %d %d%s%s)' % (s[1], s[2], pad, hol_s(s[3], ind + 1))
+    raise ValueError(k)

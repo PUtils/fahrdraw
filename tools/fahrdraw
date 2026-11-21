@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""fahrdraw's command-line tool, for milestone 1.
+
+  fahrdraw render CMDS.fdc -o FRAME.ppm   run a command buffer (little-endian 32-bit words) through the raster kernel on FahrGPU's
+                                          interpreter and write the frame as a PPM image
+  fahrdraw demo -o DEMO.fdc               write a demo command buffer
+  fahrdraw kernel [--words F.fgk] [--hol F.sml]
+                                          write the raster kernel as the loader's words, or as the HOL term of FahrGPU's stmt
+"""
+import argparse
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fdtools import commands as C, interp, kernel  # noqa: E402
+
+
+def read_words(path):
+    data = open(path, 'rb').read()
+    if len(data) % 4: raise SystemExit('%s: not a whole number of 32-bit words' % path)
+    return list(struct.unpack('<%dI' % (len(data) // 4), data))
+
+
+def write_ppm(path, w, h, img):
+    """The premultiplied pixels as an image over black, which is what they are."""
+    rgb = bytearray()
+    for p in img: rgb += bytes((p & 255, (p >> 8) & 255, (p >> 16) & 255))
+    with open(path, 'wb') as f:
+        f.write(b'P6\n%d %d\n255\n' % (w, h) + bytes(rgb))
+
+
+def demo():
+    W, H = 96, 64
+    cmds = [('clear', C.rgba(18, 22, 40)), ('rect', 6, 6, 90, 58, C.rgba(40, 48, 90)), ('blend', 1)]
+    cmds.append(('tri', 16 * 12, 16 * 50, 16 * 48, 16 * 8, 16 * 84, 16 * 50, C.rgba(63, 63, 209, 230)))
+    cmds.append(('tri', 16 * 30, 16 * 20, 16 * 66, 16 * 20, 16 * 48, 16 * 56, C.rgba(255, 200, 60, 140)))
+    cmds.append(('rect', 40, 26, 56, 40, C.rgba(255, 255, 255, 90)))
+    return C.encode(W, H, cmds)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='fahrdraw')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('render'); r.add_argument('cmds'); r.add_argument('-o', required=True)
+    d = sub.add_parser('demo'); d.add_argument('-o', required=True)
+    k = sub.add_parser('kernel'); k.add_argument('--words'); k.add_argument('--hol')
+    a = ap.parse_args()
+    if a.cmd == 'render':
+        words = read_words(a.cmds)
+        try: w, h, _ = C.check(words)
+        except C.Refused as e: raise SystemExit('refused: %s' % e)
+        img = interp.run([(words, [0] * (w * h))])[0]
+        if img is None: raise SystemExit('the interpreter refused the dispatch')
+        write_ppm(a.o, w, h, img)
+    elif a.cmd == 'demo':
+        words = demo()
+        open(a.o, 'wb').write(struct.pack('<%dI' % len(words), *words))
+    else:
+        body = kernel.raster()
+        if a.words:
+            ws = kernel.words(body)
+            open(a.words, 'wb').write(struct.pack('<%dI' % len(ws), *ws))
+        if a.hol:
+            open(a.hol, 'w').write(kernel.hol_s(body) + '\n')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
