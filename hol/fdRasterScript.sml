@@ -180,3 +180,52 @@ val inside_w = prove(``ax < 32768 /\ ay < 32768 /\ bx < 32768 /\ by < 32768 /\ p
   Cases_on `dy < 0 \/ dy = 0 /\ 0 < dx` >> asm_rewrite_tac [] >> simp_tac std_ss [] >>
   `(i2w (1 - 1) : word32) = i2w 0 /\ (i2w (1 - 0) : word32) = i2w 1` by (conj_tac >> AP_TERM_TAC >> intLib.ARITH_TAC) >> asm_rewrite_tac [] >>
   metis_tac[wlt, integerTheory.INT_LE_LT, intLib.ARITH_PROVE ``(1 <= x <=> 0 < x:int)``]);
+
+val run_rw3 = wordsTheory.n2w_11 :: run_rw;
+val area_w = prove(``x0 < 32768 /\ y0 < 32768 /\ x1 < 32768 /\ y1 < 32768 /\ x2 < 32768 /\ y2 < 32768 ==>
+   ((n2w x1 - n2w x0) * (n2w y2 - n2w y0) - (n2w y1 - n2w y0) * (n2w x2 - n2w x0) : word32) =
+     i2w (edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2)) /\
+   INT_MIN (:32) <= edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) /\ edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) <= INT_MAX (:32)``,
+  strip_tac >> rewrite_tac [GSYM integer_wordTheory.i2w_pos, i2w_sub, integer_wordTheory.word_i2w_mul, edge_def] >>
+  irule in_range >>
+  `ABS (&x1 - &x0 : int) <= 32767 /\ ABS (&y2 - &y0 : int) <= 32767 /\ ABS (&y1 - &y0 : int) <= 32767 /\ ABS (&x2 - &x0 : int) <= 32767`
+     by (rw[] >> intLib.ARITH_TAC) >>
+  `ABS ((&x1 - &x0) * (&y2 - &y0) : int) <= 1073676289 /\ ABS ((&y1 - &y0) * (&x2 - &x0) : int) <= 1073676289` by metis_tac[prod_bound] >>
+  intLib.ARITH_TAC);
+val nopaint = qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >>
+  asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w];
+val dopaint = qspecl_then [`EL (pc + 7) cw`, `TH`, `mode`, `m`, `env`] mp_tac (Q.GENL [`c`, `th`, `mode`, `m`, `env`] paint_run) >>
+  (impl_tac >- asm_simp_tac kss [Abbr `TH`, combinTheory.APPLY_UPDATE_THM]) >> strip_tac >>
+  asm_simp_tac kss [Abbr `TH`] >> nopaint;
+val fin = `edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) = E` by fs[markerTheory.Abbrev_def] >>
+  `(0 < E) = (~(E < 0) /\ E <> 0)` by intLib.ARITH_TAC >>
+  rewrite_tac [covers_def, LET_THM] >> BETA_TAC >> asm_rewrite_tac [GSYM CONJ_ASSOC] >>
+  TRY (IF_CASES_TAC >> asm_rewrite_tac [] >> simp_tac kss [] >>
+       TRY (qmatch_goalsub_abbrev_tac `bexec rk_paint env TH _` >> dopaint >> NO_TAC)) >>
+  simp_tac kss [] >> nopaint;
+val tri_run = prove(``cmdbuf env m cw /\ th.regs 5 = n2w pc /\ pc + 8 <= LENGTH cw /\
+    th.regs 17 = n2w (16 * px + 8) /\ th.regs 16 = n2w (16 * py + 8) /\ px < 2048 /\ py < 2048 /\ th.regs 4 = n2w mode /\ mode <= 1 /\
+    EL (pc + 1) cw = n2w x0 /\ EL (pc + 2) cw = n2w y0 /\ EL (pc + 3) cw = n2w x1 /\ EL (pc + 4) cw = n2w y1 /\
+    EL (pc + 5) cw = n2w x2 /\ EL (pc + 6) cw = n2w y2 /\
+    x0 < 32768 /\ y0 < 32768 /\ x1 < 32768 /\ y1 < 32768 /\ x2 < 32768 /\ y2 < 32768 /\ premul (EL (pc + 7) cw) ==>
+  ?r'. bexec rk_tri env th m = (th with regs := r', m) /\
+       r' 3 = (if covers (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) px py then paint mode (EL (pc + 7) cw) (th.regs 3) else th.regs 3) /\
+       r' 5 = n2w (pc + 8) /\
+       !r. r <> 0 /\ r <> 1 /\ r <> 2 /\ r <> 3 /\ r <> 5 /\ r <> 6 /\ r <> 7 /\ r <> 8 /\ r <> 9 /\ r <> 12 /\ r <> 13 /\
+           r <> 14 /\ r <> 15 ==> r' r = th.regs r``,
+  strip_tac >>
+  map_every (fn k => mp_tac (Q.INST [`j` |-> k] load_cmd) >> (impl_tac >- (simp[] >> decide_tac)) >> strip_tac)
+    [`pc + 1`, `pc + 2`, `pc + 3`, `pc + 4`, `pc + 5`, `pc + 6`, `pc + 7`] >>
+  asm_simp_tac kss (rk_tri_def :: wordsTheory.word_add_n2w :: run_rw3) >> CONV_TAC evc >>
+  asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w] >>
+  mp_tac area_w >> (impl_tac >- asm_rewrite_tac []) >> strip_tac >> asm_rewrite_tac [] >>
+  qabbrev_tac `E = edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2)` >>
+  mp_tac (Q.INST [`i` |-> `0`] in_range) >> (impl_tac >- intLib.ARITH_TAC) >> strip_tac >>
+  `(i2w E <> (0w : word32) <=> E <> 0) /\ (i2w E < (0w : word32) <=> E < 0)`
+    by (`(0w : word32) = i2w 0` by EVAL_TAC >> pop_assum SUBST1_TAC >> metis_tac[wlt]) >>
+  asm_rewrite_tac [b2w_ne] >>
+  `16 * px + 8 < 32768 /\ 16 * py + 8 < 32768` by decide_tac >>
+  Cases_on `E = 0` >> asm_rewrite_tac [] >> simp_tac kss [combinTheory.APPLY_UPDATE_THM] >>
+  TRY (Cases_on `E < 0` >> asm_rewrite_tac [] >> simp_tac kss [combinTheory.APPLY_UPDATE_THM] >>
+       asm_simp_tac kss [inside_w] >> rewrite_tac [b2w_and, b2w_ne]) >>
+  fin);
