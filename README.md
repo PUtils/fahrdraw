@@ -4,8 +4,9 @@ A rendering library for [FahrGPU](https://github.com/PUtils/nanoFahr/blob/main/d
 nanoFahr: draw commands in, a display buffer of pixels out, the same image on every GPU and on FahrGPU's interpreter on the CPU. The
 core is proved, and it is called from many languages through one flat C ABI, as [Dragoman](https://github.com/Pr1nted/dragoman) is.
 
-**Status: milestone 1 of [the plan](docs/design.md).** The raster kernel draws clear, rectangles, triangles and blending on FahrGPU's
-interpreter, exactly as the specification does, on thousands of random scenes. Nothing is proved yet: that is milestone 2.
+**Status: milestones 1 and 2 of [the plan](docs/design.md).** The raster kernel draws clear, rectangles, triangles and blending, and
+is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition. The library around it (the C ABI and the
+bindings) is milestone 3.
 
 <img src="docs/demo.png" alt="The demo scene, drawn by the kernel on FahrGPU's interpreter" width="384">
 
@@ -17,6 +18,7 @@ make                             # builds FahrGPU's interpreter with the loader 
 tools/fahrdraw demo -o demo.fdc
 tools/fahrdraw render demo.fdc -o demo.ppm
 make test
+cd hol && $HOLDIR/bin/Holmake    # the proofs; HOLDIR is HOL4 at the version nanoFahr pins
 ```
 
 | Piece | What it is |
@@ -27,6 +29,29 @@ make test
 | [`kernel/raster.fgk`](kernel/raster.fgk) | The kernel's words, as nanoFahr's loader reads them |
 | [`hol/fdKernelScript.sml`](hol/fdKernelScript.sml) | The kernel as a statement of FahrGPU's definition, for the proofs; it builds against nanoFahr's `gpuMachine` |
 | [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `kernel` |
+
+## Proved
+
+**`raster_correct`** ([`hol/fdRasterScript.sml`](hol/fdRasterScript.sml)): a dispatch of the raster kernel, over at least one thread per
+pixel, on a command buffer that the specification's `decode` accepts and an image of its size, leaves every buffer as it was but the
+image, which becomes the specification's `draw` of the commands. It is stated against nanoFahr's FahrGPU definition, `dispatch`,
+so it holds on every GPU that computes the definition and on FahrGPU's proved interpreter. No cheat, oracle or axiom.
+
+It is built from:
+
+- **`barrier_free_dispatch`** ([`hol/fdRunScript.sml`](hol/fdRunScript.sml)), about any kernel without a barrier: a dispatch leaves
+  the memory its threads leave run one after another, each to its end, given by a big-step semantics of statements (`bexec`, proved
+  against the threads' own steps). It follows from nanoFahr's `dispatch_sweep`, and is meant for nanoFahr too.
+- **The kernel's parts against the specification:** source-over in 32-bit words is the specification's integer formula, for every
+  premultiplied colour (`over_word`); a triangle's edge tests in words are the specification's in integers, the top-left rule
+  included (`inside_w`, `tri_run`); rectangles, clear and blend likewise; one step of the loop does the specification's step on
+  whichever command is next (`step_run`), and the loop does its fold (`loop_run`); and one thread draws its pixel and touches
+  nothing else (`raster_thread`).
+- **The specification** ([`hol/fdSpecScript.sml`](hol/fdSpecScript.sml)): the command format decoded, and `draw`, which agrees with
+  the Python reference on the scenes evaluated in both.
+
+Not yet proved: that the loader words in `kernel/raster.fgk` decode to the HOL term the proofs are about. Both are written by one
+generator from one source, and the interpreter tests run the words.
 
 ## Tested
 

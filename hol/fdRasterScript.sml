@@ -391,3 +391,62 @@ val raster_thread = prove(``cmdbuf env m cw /\ decode cw = SOME (w, h, cs) /\ en
   `r' 19 = n2w u /\ r' 3 = pixel cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))` by
      (fs[pixst_def, pixel_def] >> first_x_assum (qspec_then `19` mp_tac) >> simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM]) >>
   asm_simp_tac kss [] >> `TH.regs 19 = n2w u` by simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> asm_simp_tac kss []);
+
+(* ---- The dispatch ---- *)
+
+val raster_bf = prove(``barrier_free raster``, EVAL_TAC);
+
+(* Every thread keeps the invariant: commands as they were, the image drawn below the thread, and nothing else touched. *)
+val raster_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hc <> hi /\
+   EL hc bufs = cw /\ LENGTH (EL hi bufs) = w * h /\ N < 4294967296 /\
+   env.handles = [hc; hi] /\ env.sizes = buf_size bufs /\ env.bounds = [LENGTH cs] ==>
+   runs env raster_kernel N (\u (m : aloc -> word32).
+     (!i. i < LENGTH cw ==> m (G hc i) = EL i cw) /\
+     (!v. v < w * h ==> m (G hi v) = if v < u then pixel cs (v MOD w) (v DIV w) (EL v (EL hi bufs)) else EL v (EL hi bufs)) /\
+     (!a. (!v. a <> G hi v) ==> m a = buf_mem bufs a))``,
+  rw[runs_def] >>
+  qspecl_then [`raster`, `init_thread raster_kernel u`, `m`, `[]`] mp_tac bexec_steps >>
+  `init_thread raster_kernel u with cont := [Run raster] = init_thread raster_kernel u`
+     by simp[init_thread_def, raster_kernel_def, gpuMachineTheory.thread_component_equality] >>
+  simp[raster_bf] >> strip_tac >> first_assum (irule_at Any) >> simp[] >>
+  `cmdbuf env m (EL hc bufs)` by fs[cmdbuf_def, buf_size_def, gpuMachineTheory.buf_mem_def] >>
+  mp_tac (Q.INST [`cw` |-> `EL hc bufs`, `th` |-> `init_thread raster_kernel u`] raster_thread) >>
+  (impl_tac >- fs[init_thread_def, buf_size_def]) >> disch_then SUBST1_TAC >>
+  `EL 1 env.handles = hi` by (asm_rewrite_tac [] >> EVAL_TAC) >>
+  asm_rewrite_tac [] >> `h * w = w * h` by simp[] >> pop_assum SUBST_ALL_TAC >>
+  Cases_on `u < w * h` >> asm_rewrite_tac [] >> rw[combinTheory.APPLY_UPDATE_THM] >> metis_tac[DECIDE ``!u v:num. ~(v < u) /\ v < u + 1 ==> v = u``, DECIDE ``!u v:num. v < u ==> v < u + 1``, DECIDE ``!u:num. u < u + 1``]);
+
+(* The raster kernel draws what the specification says: dispatched over at least one thread per pixel, on a command buffer the
+   checker passes and an image of its size, it leaves every buffer as it was but the image, which becomes draw's. *)
+Theorem raster_correct:
+  decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hc <> hi /\
+   EL hc bufs = cw /\ LENGTH (EL hi bufs) = w * h /\ 0 < gs /\ w * h <= ngroups * gs /\ ngroups * gs < 4294967296 ==>
+   dispatch raster_kernel bufs [hc; hi] [LENGTH cs] ngroups gs = LUPDATE (draw w h cs (EL hi bufs)) hi bufs
+Proof
+  (strip_tac >> qabbrev_tac `env = denv raster_kernel bufs [hc; hi] [LENGTH cs] ngroups gs` >>
+  qabbrev_tac `img = EL hi bufs` >>
+  qabbrev_tac `Q = \u (m : aloc -> word32).
+     (!i. i < LENGTH cw ==> m (G hc i) = EL i cw) /\
+     (!v. v < w * h ==> m (G hi v) = if v < u then pixel cs (v MOD w) (v DIV w) (EL v img) else EL v img) /\
+     (!a. (!v. a <> G hi v) ==> m a = buf_mem bufs a)` >>
+  qspecl_then [`raster_kernel`, `bufs`, `[hc; hi]`, `[LENGTH cs]`, `ngroups`, `gs`, `env`, `Q`]
+    mp_tac (Q.GENL [`kern`, `bufs`, `handles`, `bounds`, `ngroups`, `gs`, `env`, `Q`] barrier_free_dispatch) >>
+  impl_tac)
+  >- (`env.handles = [hc; hi] /\ env.sizes = buf_size bufs /\ env.bounds = [LENGTH cs]` by simp[Abbr `env`, denv_def] >>
+  rpt conj_tac
+  >- fs[markerTheory.Abbrev_def]
+  >- simp[raster_kernel_def, raster_bf]
+  >- simp[]
+  >- (qunabbrev_tac `Q` >> qunabbrev_tac `img` >> MATCH_MP_TAC raster_runs >> fs[])
+  >> simp[Abbr `Q`, gpuMachineTheory.buf_mem_def, Abbr `img`] >> rw[] >> Cases_on `a` >> fs[gpuMachineTheory.buf_mem_def]) >>
+  (strip_tac >> asm_rewrite_tac [] >> qunabbrev_tac `Q` >> fs[] >>
+  simp[gpuMachineTheory.write_back_def, listTheory.LIST_EQ_REWRITE, indexedListsTheory.EL_MAPi, listTheory.EL_LUPDATE] >>
+  rpt strip_tac >> IF_CASES_TAC
+  >- (rpt BasicProvers.VAR_EQ_TAC >> simp[draw_def, listTheory.LIST_EQ_REWRITE] >> rpt strip_tac >>
+      `x' < w * h` by fs[] >> `x' < gs * ngroups` by fs[] >>
+      qpat_x_assum `!v. v < w * h ==> m (G hi v) = _` (qspec_then `x'` mp_tac) >> simp[draw_def, listTheory.EL_GENLIST]) >>
+  simp[listTheory.LIST_EQ_REWRITE] >> rpt strip_tac >>
+  qpat_x_assum `!a. _ ==> m a = buf_mem bufs a` (qspec_then `G x x'` mp_tac) >> simp[gpuMachineTheory.buf_mem_def]) >>
+  (rpt BasicProvers.VAR_EQ_TAC >> `x' < h * w` by (qpat_x_assum `x' < _` mp_tac >> fs[markerTheory.Abbrev_def]) >> `x' < gs * ngroups` by metis_tac[LESS_LESS_EQ_TRANS] >>
+  qpat_x_assum `!v. v < h * w ==> _` (qspec_then `x'` mp_tac) >> simp[draw_def, listTheory.EL_GENLIST])
+QED
