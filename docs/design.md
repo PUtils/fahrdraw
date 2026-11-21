@@ -1,0 +1,105 @@
+# fahrdraw: design
+
+Step 4 of nanoFahr's [graphics design](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md): the rendering library
+over FahrGPU, so that every platform draws. This page is the plan; nothing in it is built yet.
+
+## What is wanted
+
+- **One image for one list of commands**, on every GPU backend and on FahrGPU's interpreter on the CPU, because every rule is exact.
+- **A proof** that the kernels draw what the specification says, under FahrGPU's definition, and that the encoder writes only
+  well-formed commands.
+- **Every language**, through one flat C ABI and thin bindings, as Dragoman does, and nanoFahr's own programs through the channel.
+- **Frames never come back to the CPU.** The image is a display buffer; the program presents it and cannot download it.
+
+Not wanted, at least at first: the GPU's fixed-function rasterizer and texture units, antialiasing by hardware, and any rule whose
+result depends on the card.
+
+## The pixel and the coordinates
+
+- **A pixel is one 32-bit word:** red in the low byte, then green, blue and alpha, as nanoFahr's gradient example writes it. Colours are
+  premultiplied by alpha, so blending is one integer formula.
+- **Coordinates are fixed-point:** 28 bits of integer and 4 of fraction, signed, so a vertex can sit between pixels and still be exact.
+- **Coverage is decided at pixel centres** by integer edge functions, with the top-left fill rule: a pixel on an edge shared by two
+  triangles is drawn by exactly one of them.
+- **Blending is source-over on premultiplied colour,** each channel `s + d * (255 - sa) / 255` with the division rounded as the
+  specification says, once and for all. Other modes are commands of their own.
+
+## The command format
+
+A command buffer is FahrGPU words, the same in every language:
+
+| Words | Meaning |
+|---|---|
+| `0x57524446` (`FDRW`), version, count | The header |
+| `1, colour` | Clear every pixel |
+| `2, x0, y0, x1, y1, colour` | A rectangle, pixel coordinates, `x0 <= x < x1`, `y0 <= y < y1` |
+| `3, x0, y0, x1, y1, x2, y2, colour` | A triangle, fixed-point vertices, either winding |
+| `4, mode` | The blend mode for the commands after it: 0 replace, 1 source-over |
+
+Later: images sampled from a buffer (nearest, then bilinear in integers), gradients, clipping rectangles, text from glyph atlases. A
+command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
+dispatch, so the kernel never sees one.
+
+## The kernel
+
+**One thread per pixel.** Thread `t` draws pixel `(t mod W, t div W)`: it starts from the pixel's value, runs the commands in order in a
+FahrGPU loop bounded by `count`, and stores its pixel once at the end. No thread reads or writes another's pixel, so the dispatch has
+no race and its result is the same in every schedule without appeal to schedule independence. Tiles, binning commands to the tiles
+they touch, come later, as a faster kernel proved equal to this one.
+
+**Written as the definition's own syntax.** The kernel is a FahrGPU `stmt` in HOL, so the proofs speak about it directly, and its words
+are computed from it in HOL (the loader's format, by an encoder proved to read back) and emitted as a C array and a `.fgk` file. Once
+nanoFahr has a FahrGPU compiler (its step 6), the kernel is also written in Fahr's `lang fahrgpu` and the two are proved equal.
+
+## What is proved
+
+| Theorem | Says |
+|---|---|
+| `raster_correct` | Dispatching the kernel on a checked command buffer and an image gives `draw cmds image`, the specification |
+| `pointwise_dispatch` | A kernel each of whose threads reads shared inputs and writes only its own word computes that word's function; a FahrGPU lemma, contributed to nanoFahr |
+| `encode_check` | Every buffer the encoder writes passes the checker; every buffer the checker passes decodes to commands |
+| `core_correct` | The Pancake encoder and checker compute those functions, as nanoFahr's VM is proved against `step` |
+
+The specification `draw` is a fold of the commands over each pixel, written for reading, not for speed.
+
+## The library and its ABI
+
+**The core** is Pancake, compiled by CakeML to an object for each target, with `export fun` entry points, as nanoFahr's `api.pnk` is.
+**`include/fahrdraw.h`** is a flat C99 header over them: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_blend`, `fd_check`, and
+`fd_kernel`, which hands out the kernel's words. Errors are codes, never aborts. An ABI version, bumped only when a symbol changes
+meaning, lets a binding refuse a library it cannot speak to, and one `VERSION` file is checked against the header and every package.
+
+**Bindings,** each a thin wrapper over the header and each run against a freshly built library in CI: C, C++, Python, Rust,
+JavaScript, Zig and the JVM, as Dragoman's are; and a Fahr module that writes the same words through nanoFahr's GPU channel.
+
+**A command-line tool,** `fahrdraw render cmds.fdc -o frame.ppm`, runs the kernel on FahrGPU's interpreter (nanoFahr's proved
+`gpu.pnk`, linked in) and writes the frame as an image file. It is how frames are presented until nanoFahr's channel can show them,
+and how the tests look at them.
+
+## Tested
+
+- A Python reference, written from the specification and independent of the kernel, run against the interpreter on random command
+  lists, as nanoFahr's interpreter is tested against its definition.
+- Golden images for fixed scenes, compared by hash.
+- Shared edges: random triangle fans, where every pixel must be drawn exactly once.
+- Each binding against the built library.
+
+## Depends on
+
+[nanoFahr](https://github.com/PUtils/nanoFahr): FahrGPU's definition (`hol/gpu`) for the proofs and its interpreter for running on the
+CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr pins.
+
+## Order
+
+1. The specification, the per-pixel kernel for clear, rectangles, triangles and blending, the Python reference and `render` to PPM.
+2. `pointwise_dispatch` and `raster_correct`.
+3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest.
+4. Images and sampling; tiles; text.
+
+## Open
+
+- **Antialiasing** without giving up exactness: a fixed grid of samples per pixel, counted in integers, costs a factor of the grid.
+- **sRGB:** blending in sRGB bytes is cheap and what most 2D libraries do; linear light needs a table, exactly specified.
+- **Speed on the interpreter.** One thread per pixel over every command is slow for big scenes on the CPU; tiles are the answer, and
+  are why they are planned.
+- **The pixel format** is not fixed in nanoFahr's design yet; this one is proposed to it.
