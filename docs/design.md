@@ -59,7 +59,7 @@ nanoFahr has a FahrGPU compiler (its step 6), the kernel is also written in Fahr
 | `raster_correct` | Dispatching the kernel on a checked command buffer and an image gives `draw cmds image`, the specification |
 | `pointwise_dispatch` | A kernel each of whose threads reads shared inputs and writes only its own word computes that word's function; a FahrGPU lemma, contributed to nanoFahr |
 | `encode_check` | Every buffer the encoder writes passes the checker; every buffer the checker passes decodes to commands |
-| `core_correct` | The Pancake encoder and checker compute those functions, as nanoFahr's VM is proved against `step` |
+| `check_correct`, `begin_correct`, `emit_correct` | The Pancake checker and encoder compute those functions under Pancake's semantics, as nanoFahr's VM is proved against `step` |
 
 The specification `draw` is a fold of the commands over each pixel, written for reading, not for speed.
 
@@ -96,8 +96,9 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
    **Done,** but for the specification in HOL, which comes with the proofs.
 2. `pointwise_dispatch` and `raster_correct`. **Done:** `pointwise_dispatch` became `barrier_free_dispatch`, which needs no
    condition on what threads read, since a kernel without a barrier runs its threads one after another.
-3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest. **Built and tested:** the core, the C ABI and the
-   Python binding. Still to do: `encode_check` and `core_correct`, and the other bindings.
+3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest. **Done:** the core, the C ABI and the Python
+   binding, built and tested, and the core proved (`encode_check`, `check_correct`, `begin_correct`, `emit_correct`). Still to do:
+   the other bindings.
 4. Images and sampling; tiles; text.
 
 ## Open

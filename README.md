@@ -4,10 +4,11 @@ A rendering library for [FahrGPU](https://github.com/PUtils/nanoFahr/blob/main/d
 nanoFahr: draw commands in, a display buffer of pixels out, the same image on every GPU and on FahrGPU's interpreter on the CPU. The
 core is proved, and it is called from many languages through one flat C ABI, as [Dragoman](https://github.com/Pr1nted/dragoman) is.
 
-**Status: milestones 1 and 2 of [the plan](docs/design.md), and most of 3.** The raster kernel draws clear, rectangles, triangles
-and blending, and is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition. The library around it
-is built: the encoder and the checker in Pancake, compiled by CakeML, under a flat C ABI, with a Python binding. That the Pancake
-core computes the specification's checker is tested, not yet proved; the other bindings are still to come.
+**Status: milestones 1 and 2 of [the plan](docs/design.md), and 3 but for the other bindings.** The raster kernel draws clear,
+rectangles, triangles and blending, and is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition.
+The library around it is built: the encoder and the checker in Pancake, compiled by CakeML, under a flat C ABI, with a Python
+binding. The checker is proved to accept exactly the buffers the specification decodes, and the encoder to write only such buffers;
+the other bindings are still to come.
 
 <img src="docs/demo.png" alt="The demo scene, drawn by the kernel on FahrGPU's interpreter" width="384">
 
@@ -83,6 +84,23 @@ read from that file into HOL, decode under nanoFahr's `dkernel` to exactly the k
 `load_correct` proves its loader, `gpuload.pnk`, builds what `dkernel` decodes; so the words this library ships, loaded by FahrGPU,
 are the proved kernel. Building the proofs builds nanoFahr's loader theory in the submodule first, which needs CakeML (`CAKEMLDIR`).
 
+**`check_correct`** ([`hol/fdCoreScript.sml`](hol/fdCoreScript.sml)): the checker `check` in [`core/fd.pnk`](core/fd.pnk), run
+under CakeML's Pancake semantics on a buffer of words in its memory, answers 0 exactly when the specification's `decode` accepts the
+words, and then writes the width, the height and the number of commands and nothing else; otherwise it answers a reason and writes
+nothing. It is built from the loop over the commands (`check_loop_correct`, by induction on the commands left) and from `csize`'s
+and `cmd_ok`'s bodies (`cmd_ok_correct`: 0 exactly when a command's words are valid), each used through a call lemma.
+
+**`begin_correct`** and **`emit_correct`**: `begin` writes an empty buffer's header when the size is in range and there is room,
+and otherwise writes nothing; `emit` appends a command's words and adds one to the count when the command is valid and fits, writing
+nothing but the buffer's new cells, its count and the words-used cell, and otherwise answers why not and writes nothing. They assume
+what the C side keeps: the buffer does not overlap the control block, its words used are within its room, and the count is below
+2^32 - 1. **`encode_check`**: the header `begin` writes decodes to the size and no commands, and appending a command `emit` accepts to
+a buffer that decodes to commands `cs` gives one that decodes to `cs` and that command. So every buffer the encoder writes passes the
+checker, with the commands it was given.
+
+Not proved: the few lines of C that lay the buffers out and call the core, the entry points' one store of the answer, and the link
+from Pancake's semantics to the compiled object, which is CakeML's compiler theorem and is not connected here.
+
 ## Tested
 
 - **The kernel against the specification:** [`tests/test_raster.py`](tests/test_raster.py) runs random scenes through the kernel on
@@ -126,7 +144,7 @@ blending is integer arithmetic. So an image is a function of its commands, and t
 |---|---|---|
 | The specification | What image a list of commands draws, in HOL4 | It is the definition |
 | The kernels | FahrGPU kernels that draw the commands | Proved to compute the specification under FahrGPU's `dispatch` |
-| The core | The command encoder and checker, in Pancake, compiled by CakeML | Proved against the specification |
+| The core | The command encoder and checker, in Pancake, compiled by CakeML | Proved against the specification under Pancake's semantics |
 | The C ABI | `fahrdraw.h`: a flat C99 header over the core's exported functions | A few trusted lines, as nanoFahr's `nf_vm.c` |
 | The bindings | C, C++, Python, Rust, JavaScript, Zig, JVM, and nanoFahr's Fahr | Each wraps the same ABI; each is tested in CI |
 | Presenting | Writing a frame to an image file first, then each platform's pixel copy | A few trusted lines per port |
