@@ -1,4 +1,4 @@
-# fahrdraw: design
+<h1><img src="logo/fahrdraw-mark.svg" alt="" height="32"> fahrdraw: design</h1>
 
 Step 4 of nanoFahr's [graphics design](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md): the rendering library
 over FahrGPU, so that every platform draws. This page is the plan; the README says what of it is built.
