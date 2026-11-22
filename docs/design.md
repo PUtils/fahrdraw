@@ -96,7 +96,8 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
    **Done,** but for the specification in HOL, which comes with the proofs.
 2. `pointwise_dispatch` and `raster_correct`. **Done:** `pointwise_dispatch` became `barrier_free_dispatch`, which needs no
    condition on what threads read, since a kernel without a barrier runs its threads one after another.
-3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest.
+3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest. **Built and tested:** the core, the C ABI and the
+   Python binding. Still to do: `encode_check` and `core_correct`, and the other bindings.
 4. Images and sampling; tiles; text.
 
 ## Open

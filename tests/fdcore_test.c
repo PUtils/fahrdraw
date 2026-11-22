@@ -1,0 +1,52 @@
+/* Drives fahrdraw.h for tests/test_core.py. Each stdin line is a test:
+     check n w0 w1 ...            prints the answer of fd_check, then width height commands if it accepted
+     encode W H CAP op args ; ... prints the answer of fd_begin and of each command, then the buffer's words
+   Test code only. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "fahrdraw.h"
+
+static char line[1 << 22];
+
+int main(void) {
+    if (fd_init(256ULL << 20) != FD_OK) { fprintf(stderr, "fd_init failed\n"); return 1; }
+    size_t kn; const uint32_t *k = fd_kernel(&kn);
+    if (kn == 0 || k[0] != 0) { fprintf(stderr, "fd_kernel\n"); return 1; }
+    static uint32_t words[1 << 20];
+    while (fgets(line, sizeof line, stdin)) {
+        char *p = line;
+        if (strncmp(p, "check", 5) == 0) {
+            p += 5;
+            size_t n = strtoull(p, &p, 10);
+            for (size_t i = 0; i < n; i++) words[i] = (uint32_t)strtoull(p, &p, 10);
+            fd_info info;
+            int r = fd_check(words, n, &info);
+            if (r == FD_OK) printf("%d %u %u %u\n", r, info.width, info.height, info.commands);
+            else printf("%d\n", r);
+        } else if (strncmp(p, "encode", 6) == 0) {
+            p += 6;
+            uint32_t w = (uint32_t)strtoul(p, &p, 10), h = (uint32_t)strtoul(p, &p, 10), cap = (uint32_t)strtoul(p, &p, 10);
+            fd_buf *b;
+            int r = fd_begin(w, h, cap, &b);
+            printf("%d", r);
+            if (r != FD_OK) { printf("\n"); continue; }
+            while (1) {
+                while (*p == ' ' || *p == ';') p++;
+                if (*p == '\n' || *p == 0) break;
+                uint32_t op = (uint32_t)strtoul(p, &p, 10), a[7] = {0};
+                int na = op == 1 || op == 4 ? 1 : op == 2 ? 5 : op == 3 ? 7 : 0;
+                for (int i = 0; i < na; i++) a[i] = (uint32_t)strtoul(p, &p, 10);
+                int q = op == 1 ? fd_clear(b, a[0]) : op == 2 ? fd_rect(b, a[0], a[1], a[2], a[3], a[4])
+                      : op == 3 ? fd_tri(b, a[0], a[1], a[2], a[3], a[4], a[5], a[6]) : op == 4 ? fd_blend(b, a[0]) : -1;
+                printf(" %d", q);
+            }
+            size_t n;
+            fd_words(b, words, sizeof words / sizeof *words, &n);
+            printf(" |");
+            for (size_t i = 0; i < n; i++) printf(" %u", words[i]);
+            printf("\n");
+        }
+    }
+    return 0;
+}

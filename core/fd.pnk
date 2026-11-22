@@ -1,0 +1,157 @@
+// fahrdraw's core, in Pancake: the checker of a command buffer, and the encoder that writes one. CakeML compiles it with its C
+// entry points (the export funs at the end) into the object src/fahrdraw.c calls.
+//
+// A command buffer lives in this program's memory one word to a cell, each word a 32-bit value zero-extended, as FahrGPU's
+// interpreter holds buffers: MAGIC, VERSION, count, width, height, then count commands, each an opcode and its words:
+//   1 colour | 2 x0 y0 x1 y1 colour | 3 x0 y0 x1 y1 x2 y2 colour | 4 mode
+// A colour is premultiplied: red, green and blue no more than alpha. Rectangle coordinates are pixels up to 2048, triangle vertices
+// 1/16 pixel below 32768, an image at most 2048 a side, so every value the kernel computes fits its 32 bits.
+//
+// Each entry point works on a control block at k, a cell each:
+//   check: k+0 the buffer's first cell, k+8 how many words; out k+16 the answer, k+24 width, k+32 height, k+40 how many commands
+//   begin: k+0 the buffer, k+8 its room in words, k+16 width, k+24 height; out k+32 the answer, k+40 the words used
+//   emit:  k+0 the buffer, k+8 its room, k+40 the words used, k+48 the opcode, k+56 to k+104 its words; out k+32 the answer
+// An answer is 0 for done, or why not:
+//   1 header  2 size  3 a command missing, cut short or unknown  4 colour not premultiplied  5 rectangle out of range
+//   6 triangle out of range  7 blend mode  8 words after the last command  9 no room in the buffer
+
+fun premul(1 c) {
+  var a = c >> 24;
+  if (a <+ (c & 255)) { return 0; }
+  if (a <+ ((c >> 8) & 255)) { return 0; }
+  if (a <+ ((c >> 16) & 255)) { return 0; }
+  return 1;
+}
+
+// How many words a command with opcode op takes, or 0 if there is no such command.
+fun csize(1 op) {
+  if (op == 1) { return 2; }
+  if (op == 2) { return 6; }
+  if (op == 3) { return 8; }
+  if (op == 4) { return 2; }
+  return 0;
+}
+
+// The command whose opcode is at cell a and whose words follow, n words of it: 0 if it is one the kernel may run, or why not.
+fun cmd_ok(1 a, 1 op) {
+  var z = csize(op);
+  if (op == 4) {
+    if (1 <+ (lds 1 (a + 8))) { return 7; }
+    return 0;
+  }
+  var 1 p = premul(lds 1 (a + ((z - 1) << 3)));
+  if (p == 0) { return 4; }
+  if (op == 2) {
+    var i = 1;
+    while (i <+ 5) {
+      if (2048 <+ (lds 1 (a + (i << 3)))) { return 5; }
+      i = i + 1;
+    }
+  }
+  if (op == 3) {
+    var j = 1;
+    while (j <+ 7) {
+      if (32767 <+ (lds 1 (a + (j << 3)))) { return 6; }
+      j = j + 1;
+    }
+  }
+  return 0;
+}
+
+fun check(1 k) {
+  var b = lds 1 k;
+  var n = lds 1 (k + 8);
+  if (n <+ 5) { return 1; }
+  if ((lds 1 b) != 1465009222) { return 1; }
+  if ((lds 1 (b + 8)) != 1) { return 1; }
+  var count = lds 1 (b + 16);
+  var w = lds 1 (b + 24);
+  var h = lds 1 (b + 32);
+  if (w == 0) { return 2; }
+  if (2048 <+ w) { return 2; }
+  if (h == 0) { return 2; }
+  if (2048 <+ h) { return 2; }
+  var pc = 5;
+  var i = 0;
+  while (i <+ count) {
+    if (n <=+ pc) { return 3; }
+    var a = b + (pc << 3);
+    var op = lds 1 a;
+    var 1 z = csize(op);
+    if (z == 0) { return 3; }
+    if (n <+ (pc + z)) { return 3; }
+    var 1 r = cmd_ok(a, op);
+    if (r != 0) { return r; }
+    pc = pc + z;
+    i = i + 1;
+  }
+  if (pc != n) { return 8; }
+  st (k + 24), w;
+  st (k + 32), h;
+  st (k + 40), count;
+  return 0;
+}
+
+fun begin(1 k) {
+  var b = lds 1 k;
+  var room = lds 1 (k + 8);
+  var w = lds 1 (k + 16);
+  var h = lds 1 (k + 24);
+  if (w == 0) { return 2; }
+  if (2048 <+ w) { return 2; }
+  if (h == 0) { return 2; }
+  if (2048 <+ h) { return 2; }
+  if (room <+ 5) { return 9; }
+  st b, 1465009222;
+  st (b + 8), 1;
+  st (b + 16), 0;
+  st (b + 24), w;
+  st (b + 32), h;
+  st (k + 40), 5;
+  return 0;
+}
+
+// Append the command at k+48: its words are checked as check would, and written only if all of them fit.
+fun emit(1 k) {
+  var b = lds 1 k;
+  var room = lds 1 (k + 8);
+  var used = lds 1 (k + 40);
+  var op = lds 1 (k + 48);
+  var 1 z = csize(op);
+  if (z == 0) { return 3; }
+  var 1 r = cmd_ok(k + 48, op);
+  if (r != 0) { return r; }
+  if (room <+ used) { return 9; }
+  if ((room - used) <+ z) { return 9; }
+  var i = 0;
+  while (i <+ z) {
+    st (b + ((used + i) << 3)), (lds 1 (k + 48 + (i << 3)));
+    i = i + 1;
+  }
+  st (b + 16), ((lds 1 (b + 16)) + 1);
+  st (k + 40), (used + z);
+  return 0;
+}
+
+fun main() {
+  @fdbase(0, 0, @base, 0);
+  return 0;
+}
+
+export fun fd_pk_check(1 k) {
+  var 1 r = check(k);
+  st (k + 16), r;
+  return 0;
+}
+
+export fun fd_pk_begin(1 k) {
+  var 1 r = begin(k);
+  st (k + 32), r;
+  return 0;
+}
+
+export fun fd_pk_emit(1 k) {
+  var 1 r = emit(k);
+  st (k + 32), r;
+  return 0;
+}

@@ -4,9 +4,10 @@ A rendering library for [FahrGPU](https://github.com/PUtils/nanoFahr/blob/main/d
 nanoFahr: draw commands in, a display buffer of pixels out, the same image on every GPU and on FahrGPU's interpreter on the CPU. The
 core is proved, and it is called from many languages through one flat C ABI, as [Dragoman](https://github.com/Pr1nted/dragoman) is.
 
-**Status: milestones 1 and 2 of [the plan](docs/design.md).** The raster kernel draws clear, rectangles, triangles and blending, and
-is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition. The library around it (the C ABI and the
-bindings) is milestone 3.
+**Status: milestones 1 and 2 of [the plan](docs/design.md), and most of 3.** The raster kernel draws clear, rectangles, triangles
+and blending, and is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition. The library around it
+is built: the encoder and the checker in Pancake, compiled by CakeML, under a flat C ABI, with a Python binding. That the Pancake
+core computes the specification's checker is tested, not yet proved; the other bindings are still to come.
 
 <img src="docs/demo.png" alt="The demo scene, drawn by the kernel on FahrGPU's interpreter" width="384">
 
@@ -30,6 +31,32 @@ cd hol && $HOLDIR/bin/Holmake    # the proofs; HOL4 and CakeML (HOLDIR, CAKEMLDI
 | [`hol/fdWordsScript.sml`](hol/fdWordsScript.sml) | The shipped words, proved to decode to the kernel the proofs are about |
 | [`hol/fdKernelScript.sml`](hol/fdKernelScript.sml) | The kernel as a statement of FahrGPU's definition, for the proofs; it builds against nanoFahr's `gpuMachine` |
 | [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `kernel` |
+
+## The library
+
+```c
+#include "fahrdraw.h"
+
+fd_init(64 << 20);
+fd_buf *b;
+fd_begin(320, 200, 4096, &b);                       /* a 320 x 200 image */
+fd_clear(b, fd_rgba(20, 24, 40, 255));
+fd_blend(b, FD_OVER);
+fd_tri(b, 16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fd_rgba(63, 63, 209, 230));
+size_t n; fd_words(b, words, cap, &n);              /* the command buffer, for FahrGPU's buffer 0 */
+size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words, for FahrGPU's loader */
+```
+
+| Piece | What it is |
+|---|---|
+| [`core/fd.pnk`](core/fd.pnk) | The checker and the encoder, in Pancake, with their C entry points; CakeML compiles them |
+| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version |
+| [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
+| [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
+| [`bindings/python`](bindings/python/fahrdraw/__init__.py) | `import fahrdraw`: `Buffer`, `check`, `kernel`, `rgba`, over the shared library |
+
+Every call answers `FD_OK` or why not, the reasons numbered as the checker's, and a refused call changes nothing. `make` builds
+`build/libfahrdraw.a`, and `make build/libfahrdraw.dylib` the shared library the Python binding loads.
 
 ## Proved
 
@@ -69,6 +96,11 @@ are the proved kernel. Building the proofs builds nanoFahr's loader theory in th
   made strict or not, signed made unsigned, a rounding term or an offset off by one). Of 40, all are caught but two that cannot
   change a pixel: a thread one past the image, whose load and store are outside it, and an edge test that differs only for a
   triangle with two equal vertices, which is never drawn.
+- **The library's core against the reference:** [`tests/test_core.py`](tests/test_core.py) runs `fd_check` on random command
+  buffers and mutations of them (words cut, added, flipped or out of range) and the encoder on random command sequences (sizes,
+  room and arguments at and past their limits): 46,000 of each over three seeds, every answer and every word the Python reference's.
+- **The Python binding, end to end:** [`tests/test_binding.py`](tests/test_binding.py) writes random scenes through it, checks them
+  with the library, and renders them with the library's kernel words on FahrGPU's interpreter: 500 scenes, each image the reference's.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,
   and coordinates out of range.
 

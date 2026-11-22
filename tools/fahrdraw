@@ -46,6 +46,7 @@ def main():
     d = sub.add_parser('demo'); d.add_argument('-o', required=True)
     k = sub.add_parser('kernel'); k.add_argument('--words'); k.add_argument('--hol')
     k.add_argument('--hol-words', help='write the words of the --words file (or kernel/raster.fgk) as a HOL theory')
+    k.add_argument('--c', help='write the words of kernel/raster.fgk as the C file the library hands out (fd_kernel)')
     a = ap.parse_args()
     if a.cmd == 'render':
         words = read_words(a.cmds)
@@ -64,6 +65,14 @@ def main():
             open(a.words, 'wb').write(struct.pack('<%dI' % len(ws), *ws))
         if a.hol:
             open(a.hol, 'w').write(kernel.hol_theory())
+        if a.c:
+            ws = read_words(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel', 'raster.fgk'))
+            rows = ['    ' + ' '.join('%du,' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
+            open(a.c, 'w').write('\n'.join([
+                '/* The raster kernel\'s words, as kernel/raster.fgk holds them, written by `tools/fahrdraw kernel --c`: the words',
+                '   hol/fdWordsScript.sml proves decode to the kernel raster_correct is about. */',
+                '#include "fahrdraw.h"', '', 'static const uint32_t words[%d] = {' % len(ws)] + rows + ['};', '',
+                'const uint32_t *fd_kernel(size_t *n) {', '    if (n != NULL) *n = %d;' % len(ws), '    return words;', '}', '']))
         if a.hol_words:
             src = a.words or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel', 'raster.fgk')
             ws = read_words(src)
