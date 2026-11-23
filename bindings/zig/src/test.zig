@@ -48,6 +48,31 @@ test "the vectors" {
         var good = true;
         switch (line[0]) {
             'K' => good = sameWords(fd.kernel(), counted(f[1])),
+            'T' => good = sameWords(fd.kernelTiled(), counted(f[1])),
+            'B' => {
+                const m: usize = @intCast(f[1][3]);
+                const b = try fd.Buffer.begin(@intCast(f[1][0]), @intCast(f[1][1]), @intCast(f[1][2]));
+                for (f[2 .. 2 + m]) |x| {
+                    const u = struct {
+                        fn at(v: []const u64, k: usize) u32 {
+                            return @intCast(v[k]);
+                        }
+                    }.at;
+                    try switch (x[0]) {
+                        1 => b.clear(u(x, 1)),
+                        2 => b.rect(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5)),
+                        3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
+                        else => b.blend(u(x, 1)),
+                    };
+                }
+                const want = counted(f[4 + m]);
+                if (b.bins(a, @intCast(f[2 + m][0]))) |got| {
+                    good = f[3 + m][0] == 0 and sameWords(got.words, want) and got.longest == want[3];
+                } else |e| switch (e) {
+                    error.OutOfMemory => return e,
+                    else => |fe| good = f[3 + m][0] == fd.code(fe) and want.len == 0,
+                }
+            },
             'C' => {
                 const w = try a.alloc(u32, f[1][0]);
                 for (w, counted(f[1])) |*x, y| x.* = @intCast(y);

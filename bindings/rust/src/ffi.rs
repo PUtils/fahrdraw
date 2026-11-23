@@ -25,5 +25,7 @@ extern "C" {
     pub(crate) fn fd_words(b: *const FdBuf, out: *mut u32, cap: usize, n: *mut usize) -> c_int;
     pub(crate) fn fd_check(words: *const u32, n: usize, info: *mut FdInfo) -> c_int;
     pub(crate) fn fd_kernel(n: *mut usize) -> *const u32;
+    pub(crate) fn fd_kernel_tiled(n: *mut usize) -> *const u32;
+    pub(crate) fn fd_bins(b: *const FdBuf, tile: u32, out: *mut u32, cap: usize, n: *mut usize, longest: *mut u32) -> c_int;
     pub(crate) fn fd_rgba(r: u8, g: u8, b: u8, a: u8) -> u32;
 }

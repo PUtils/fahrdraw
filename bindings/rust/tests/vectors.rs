@@ -27,6 +27,26 @@ fn vectors() {
         let f = fields(line);
         let good = match line.as_bytes()[0] {
             b'K' => fahrdraw::kernel().unwrap() == counted(&f[1]),
+            b'T' => fahrdraw::kernel_tiled().unwrap() == counted(&f[1]),
+            b'B' => {
+                let m = f[1][3] as usize;
+                let mut b = fahrdraw::Buffer::new(f[1][0] as u32, f[1][1] as u32, f[1][2] as u32).unwrap();
+                for a in &f[2..2 + m] {
+                    let u = |k: usize| a[k] as u32;
+                    match a[0] {
+                        1 => b.clear(u(1)),
+                        2 => b.rect(u(1), u(2), u(3), u(4), u(5)),
+                        3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
+                        _ => b.blend(u(1)),
+                    }
+                    .unwrap();
+                }
+                let want = counted(&f[4 + m]);
+                match b.bins(f[2 + m][0] as u32) {
+                    Ok((words, longest)) => f[3 + m][0] == 0 && words == want && longest == want[3],
+                    Err(e) => f[3 + m][0] == e.code() as u64 && want.is_empty(),
+                }
+            }
             b'C' => {
                 let have = match fahrdraw::check(&counted(&f[1])) {
                     Ok(i) => vec![0, i.width as u64, i.height as u64, i.commands as u64],

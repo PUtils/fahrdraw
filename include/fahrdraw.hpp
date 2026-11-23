@@ -67,6 +67,9 @@ inline uint32_t rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) { return 
 // What check found in a buffer it accepts.
 struct info { uint32_t width, height, commands; };
 
+// A buffer's bins for the tiled kernel, and the longest tile's list, its one bound.
+struct bins_t { std::vector<uint32_t> words; uint32_t longest; };
+
 class buffer {
 public:
     buffer(uint32_t width, uint32_t height, uint32_t capacity = 4096) { ok(fd_begin(width, height, capacity, &b_)); }
@@ -84,6 +87,16 @@ public:
         out.resize(n);
         return out;
     }
+    // The bins for the tiled kernel, tiles tile x tile pixels.
+    bins_t bins(uint32_t tile) const {
+        size_t n = 0;
+        uint32_t longest = 0;
+        ok(fd_bins(b_, tile, nullptr, 0, &n, &longest));
+        std::vector<uint32_t> out(n);
+        ok(fd_bins(b_, tile, out.data(), out.size(), &n, &longest));
+        out.resize(n);
+        return {out, longest};
+    }
 private:
     fd_buf *b_ = nullptr;
 };
@@ -99,6 +112,13 @@ inline info check(const std::vector<uint32_t> &words) {
 inline std::vector<uint32_t> kernel() {
     size_t n = 0;
     const uint32_t *p = fd_kernel(&n);
+    return std::vector<uint32_t>(p, p + n);
+}
+
+// The tiled kernel's words: buffer 2 the bins, the one bound the longest list.
+inline std::vector<uint32_t> kernel_tiled() {
+    size_t n = 0;
+    const uint32_t *p = fd_kernel_tiled(&n);
     return std::vector<uint32_t>(p, p + n);
 }
 

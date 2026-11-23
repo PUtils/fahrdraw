@@ -21,6 +21,7 @@ export class Buffer {
   tri(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, colour: number): void;
   blend(mode: number): void;
   words(): Uint32Array;
+  bins(tile: number): {words: Uint32Array; longest: number};
 }
 
 export interface Info {
@@ -31,3 +32,4 @@ export interface Info {
 
 export function check(words: ArrayLike<number>): Info;
 export function kernel(): Uint32Array;
+export function kernelTiled(): Uint32Array;

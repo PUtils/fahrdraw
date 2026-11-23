@@ -41,6 +41,26 @@ public class VectorsTest {
             char kind = line.charAt(0);
             if (kind == 'K') {
                 good = Arrays.equals(Fahrdraw.kernel(), counted(f[1]));
+            } else if (kind == 'T') {
+                good = Arrays.equals(Fahrdraw.kernelTiled(), counted(f[1]));
+            } else if (kind == 'B') {
+                int m = (int) f[1][3];
+                Fahrdraw.Buffer b = new Fahrdraw.Buffer((int) f[1][0], (int) f[1][1], (int) f[1][2]);
+                for (int c = 0; c < m; c++) {
+                    long[] x = f[2 + c];
+                    int[] u = new int[8];
+                    for (int k = 0; k < 8; k++) u[k] = (int) x[k];
+                    switch (u[0]) {
+                        case 1 -> b.clear(u[1]);
+                        case 2 -> b.rect(u[1], u[2], u[3], u[4], u[5]);
+                        case 3 -> b.tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
+                        default -> b.blend(u[1]);
+                    }
+                }
+                int[] want = counted(f[4 + m]);
+                Fahrdraw.Bins[] got = {null};
+                long r = code(() -> got[0] = b.bins((int) f[2 + m][0]));
+                good = r == f[3 + m][0] && (r != 0 || (Arrays.equals(got[0].words(), want) && got[0].longest() == want[3]));
             } else if (kind == 'C') {
                 List<Long> have = new ArrayList<>();
                 try {

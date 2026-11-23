@@ -1,16 +1,20 @@
 """Test vectors for the bindings, written from the Python reference: every binding replays them through its own API and must give
 the same answers and the same words. One test a line, numbers separated by spaces, fields by '|':
     K | n w1 ... wn                                    the raster kernel's words (fd_kernel)
+    T | n w1 ... wn                                    the tiled kernel's words (fd_kernel_tiled)
     C | n w1 ... wn | answer [width height commands]   fd_check on n words
     E | W H CAP m | op a1 ... a7 (m times) | a0 a1 ... am | n w1 ... wn
         fd_begin(W, H, CAP), then m commands (op 1 clear, 2 rect, 3 tri, 4 blend; arguments padded with 0 to 7); the answer of
         fd_begin and of each command; the buffer's words, or n = 0 if fd_begin refused.
+    B | W H CAP m | op a1 ... a7 (m times) | tile | answer | n w1 ... wn
+        a buffer written as for E, every command taken, then fd_bins at that tile size: the answer, and the bins (n = 0 if refused),
+        whose fourth word is the longest list fd_bins also gives.
 Usage: make_vectors.py OUT [--count N] [--seed S]."""
 import argparse, os, random, sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
 sys.path.insert(0, os.path.join(here, '..', 'tools'))
-from fdtools import commands as C, kernel  # noqa: E402
+from fdtools import bins as BN, commands as C, kernel  # noqa: E402
 from test_core import code, mutate, op_answer  # noqa: E402
 from test_raster import scene  # noqa: E402
 
@@ -27,7 +31,16 @@ def main():
     ap.add_argument('--seed', type=int, default=7)
     a = ap.parse_args()
     r = random.Random(a.seed)
-    lines = ['K | ' + nums(kernel.words(kernel.raster()))]
+    lines = ['K | ' + nums(kernel.words(kernel.raster())), 'T | ' + nums(kernel.words(kernel.tiled()))]
+    names = {C.CLEAR: 'clear', C.RECT: 'rect', C.TRI: 'tri', C.BLEND: 'blend'}
+    for _ in range(a.count // 2):
+        words, _img = scene(r)
+        w, h, cmds = C.check(words)
+        ops = ' | '.join(' '.join(map(str, (c + (0,) * 8)[:8])) for c in cmds)
+        T = r.choice([0, 1, 2, 3, 5, 8, 16, 2048, 2049, r.randrange(1, 40)])
+        if 0 < T <= C.MAX_SIDE: ans, bw = 0, BN.bins(words, T)
+        else: ans, bw = 11, []
+        lines.append('B | %d %d %d %d | %s%s | %d | %s' % (w, h, len(words), len(cmds), ops + ' | ' if cmds else '', T, ans, nums(bw)))
     for _ in range(a.count):
         words, _img = scene(r)
         if r.random() < 0.6: words = mutate(r, words)

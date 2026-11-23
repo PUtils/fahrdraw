@@ -40,6 +40,25 @@ int main(int argc, char **argv) {
         bool good = true;
         if (kind == 'K') {
             good = fahrdraw::kernel() == counted(f[1]);
+        } else if (kind == 'T') {
+            good = fahrdraw::kernel_tiled() == counted(f[1]);
+        } else if (kind == 'B') {
+            uint64_t m = f[1][3];
+            fahrdraw::buffer b{uint32_t(f[1][0]), uint32_t(f[1][1]), uint32_t(f[1][2])};
+            for (uint64_t c = 0; c < m; c++) {
+                const auto &a = f[2 + c];
+                auto u = [&](int k) { return uint32_t(a[k]); };
+                switch (a[0]) {
+                case 1: b.clear(u(1)); break;
+                case 2: b.rect(u(1), u(2), u(3), u(4), u(5)); break;
+                case 3: b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
+                default: b.blend(u(1)); break;
+                }
+            }
+            fahrdraw::bins_t got{};
+            int r = answer([&] { got = b.bins(uint32_t(f[2 + m][0])); });
+            std::vector<uint32_t> want = counted(f[4 + m]);
+            good = uint64_t(r) == f[3 + m][0] && got.words == want && (r != 0 || got.longest == want[3]);
         } else if (kind == 'C') {
             std::vector<uint32_t> w = counted(f[1]);
             fahrdraw::info i{};

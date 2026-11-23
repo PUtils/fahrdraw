@@ -105,7 +105,21 @@ pub const Buffer = struct {
         try ok(c.fd_words(self.b, out.ptr, out.len, &n));
         return out;
     }
+    /// The bins for the tiled kernel, tiles tile x tile pixels, in memory from allocator that the caller frees, and the longest
+    /// tile's list, the kernel's one bound.
+    pub fn bins(self: Buffer, allocator: std.mem.Allocator, tile: u32) (Error || std.mem.Allocator.Error)!Bins {
+        var n: usize = 0;
+        var longest: u32 = 0;
+        try ok(c.fd_bins(self.b, tile, null, 0, &n, &longest));
+        const out = try allocator.alloc(u32, n);
+        errdefer allocator.free(out);
+        try ok(c.fd_bins(self.b, tile, out.ptr, out.len, &n, &longest));
+        return .{ .words = out, .longest = longest };
+    }
 };
+
+/// A buffer's bins for the tiled kernel, and the longest tile's list.
+pub const Bins = struct { words: []u32, longest: u32 };
 
 /// The shape of a command buffer the kernel may run, or why it may not.
 pub fn check(w: []const u32) Error!Info {
@@ -118,5 +132,12 @@ pub fn check(w: []const u32) Error!Info {
 pub fn kernel() []const u32 {
     var n: usize = 0;
     const p = c.fd_kernel(&n);
+    return p[0..n];
+}
+
+/// The tiled kernel's words: buffer 2 the bins, the one bound the longest list. They are the library's: do not free them.
+pub fn kernelTiled() []const u32 {
+    var n: usize = 0;
+    const p = c.fd_kernel_tiled(&n);
     return p[0..n];
 }

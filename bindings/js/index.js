@@ -66,6 +66,8 @@ function load() {
     words: native.func('int fd_words(const fd_buf *, _Out_ uint32_t *, size_t, _Out_ size_t *)'),
     check: native.func('int fd_check(const uint32_t *, size_t, _Out_ fd_info *)'),
     kernel: native.func('const uint32_t *fd_kernel(_Out_ size_t *)'),
+    kernelTiled: native.func('const uint32_t *fd_kernel_tiled(_Out_ size_t *)'),
+    bins: native.func('int fd_bins(const fd_buf *, uint32_t, _Out_ uint32_t *, size_t, _Out_ size_t *, _Out_ uint32_t *)'),
     rgba: native.func('uint32_t fd_rgba(uint8_t, uint8_t, uint8_t, uint8_t)'),
     info,
   };
@@ -122,6 +124,14 @@ class Buffer {
     ok(lib.words(this._b, out, out.length, n));
     return out.subarray(0, n[0]);
   }
+  /** The bins for the tiled kernel, tiles tile x tile pixels: {words, longest}, longest the kernel's one bound. */
+  bins(tile) {
+    const n = [0], longest = [0];
+    ok(lib.bins(this._b, u32(tile), null, 0, n, longest));
+    const out = new Uint32Array(n[0]);
+    ok(lib.bins(this._b, u32(tile), out, out.length, n, longest));
+    return {words: out.subarray(0, n[0]), longest: longest[0]};
+  }
 }
 
 /** {width, height, commands} of a command buffer the kernel may run; throws FdError otherwise. */
@@ -139,4 +149,11 @@ function kernel() {
   return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
 }
 
-module.exports = {ABI_VERSION, REPLACE, OVER, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, check, kernel};
+/** The tiled kernel's words: buffer 2 the bins, the one bound the longest list. */
+function kernelTiled() {
+  const n = [0];
+  const p = ready().kernelTiled(n);
+  return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
+}
+
+module.exports = {ABI_VERSION, REPLACE, OVER, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, check, kernel, kernelTiled};

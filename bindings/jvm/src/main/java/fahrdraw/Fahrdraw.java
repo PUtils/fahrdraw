@@ -58,11 +58,14 @@ public final class Fahrdraw {
     /** What check found in a buffer it accepts. */
     public record Info(int width, int height, int commands) {}
 
+    /** A buffer's bins for the tiled kernel, and the longest tile's list, its one bound. */
+    public record Bins(int[] words, int longest) {}
+
     private static final Object LOCK = new Object();
     private static final ValueLayout.OfInt U32 = ValueLayout.JAVA_INT;
     private static final ValueLayout.OfLong SIZE = ValueLayout.JAVA_LONG;
     private static final ValueLayout PTR = ValueLayout.ADDRESS;
-    private static MethodHandle abi, init, begin, clear, rect, tri, blend, words, check, kernel, rgba;
+    private static MethodHandle abi, init, begin, clear, rect, tri, blend, words, check, kernel, kernelTiled, bins, rgba;
     private static boolean loaded, started;
 
     private static MethodHandle fn(SymbolLookup l, String name, FunctionDescriptor d) {
@@ -85,6 +88,8 @@ public final class Fahrdraw {
         words = fn(l, "fd_words", FunctionDescriptor.of(U32, PTR, PTR, SIZE, PTR));
         check = fn(l, "fd_check", FunctionDescriptor.of(U32, PTR, SIZE, PTR));
         kernel = fn(l, "fd_kernel", FunctionDescriptor.of(PTR, PTR));
+        kernelTiled = fn(l, "fd_kernel_tiled", FunctionDescriptor.of(PTR, PTR));
+        bins = fn(l, "fd_bins", FunctionDescriptor.of(U32, PTR, U32, PTR, SIZE, PTR, PTR));
         rgba = fn(l, "fd_rgba", FunctionDescriptor.of(U32, ValueLayout.JAVA_BYTE, ValueLayout.JAVA_BYTE, ValueLayout.JAVA_BYTE, ValueLayout.JAVA_BYTE));
         int a = (int) call(abi);
         if (a != ABI_VERSION) throw new UnsatisfiedLinkError("libfahrdraw speaks ABI " + a + ", this binding " + ABI_VERSION);
@@ -164,6 +169,20 @@ public final class Fahrdraw {
                 }
             }
         }
+
+        /** The bins for the tiled kernel, tiles tile x tile pixels. */
+        public Bins bins(int tile) {
+            synchronized (LOCK) {
+                try (Arena a = Arena.ofConfined()) {
+                    MemorySegment n = a.allocate(SIZE), longest = a.allocate(U32);
+                    ok(call(bins, b, tile, MemorySegment.NULL, 0L, n, longest));
+                    long count = n.get(SIZE, 0);
+                    MemorySegment out = a.allocate(U32, Math.max(count, 1));
+                    ok(call(bins, b, tile, out, count, n, longest));
+                    return new Bins(out.asSlice(0, n.get(SIZE, 0) * 4).toArray(U32), longest.get(U32, 0));
+                }
+            }
+        }
     }
 
     /** The shape of a command buffer the kernel may run; throws FdException otherwise. */
@@ -189,6 +208,18 @@ public final class Fahrdraw {
                 MemorySegment p = (MemorySegment) call(kernel, n);
                 long count = n.get(SIZE, 0);
                 return p.reinterpret(count * 4).toArray(U32);
+            }
+        }
+    }
+
+    /** The tiled kernel's words: buffer 2 the bins, the one bound the longest list. */
+    public static int[] kernelTiled() {
+        synchronized (LOCK) {
+            ready();
+            try (Arena a = Arena.ofConfined()) {
+                MemorySegment n = a.allocate(SIZE);
+                MemorySegment p = (MemorySegment) call(kernelTiled, n);
+                return p.reinterpret(n.get(SIZE, 0) * 4).toArray(U32);
             }
         }
     }

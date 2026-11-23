@@ -152,6 +152,16 @@ impl Buffer {
         out.truncate(n);
         Ok(out)
     }
+    /// The bins for the tiled kernel, tiles `tile` x `tile` pixels, and the longest tile's list, the kernel's one bound.
+    pub fn bins(&self, tile: u32) -> Result<(Vec<u32>, u32), Error> {
+        let _g = lib()?;
+        let (mut n, mut longest) = (0usize, 0u32);
+        ok(unsafe { ffi::fd_bins(self.b, tile, std::ptr::null_mut(), 0, &mut n, &mut longest) })?;
+        let mut out = vec![0u32; n];
+        ok(unsafe { ffi::fd_bins(self.b, tile, out.as_mut_ptr(), out.len(), &mut n, &mut longest) })?;
+        out.truncate(n);
+        Ok((out, longest))
+    }
 }
 
 /// The shape of a command buffer the kernel may run, or why it may not.
@@ -167,5 +177,13 @@ pub fn kernel() -> Result<Vec<u32>, Error> {
     let _g = lib()?;
     let mut n = 0usize;
     let p = unsafe { ffi::fd_kernel(&mut n) };
+    Ok(unsafe { std::slice::from_raw_parts(p, n) }.to_vec())
+}
+
+/// The tiled kernel's words: buffer 2 the bins, the one bound the longest list.
+pub fn kernel_tiled() -> Result<Vec<u32>, Error> {
+    let _g = lib()?;
+    let mut n = 0usize;
+    let p = unsafe { ffi::fd_kernel_tiled(&mut n) };
     Ok(unsafe { std::slice::from_raw_parts(p, n) }.to_vec())
 }

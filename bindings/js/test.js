@@ -20,6 +20,21 @@ test('the vectors', () => {
     let good;
     if (line[0] === 'K') {
       good = JSON.stringify(Array.from(fd.kernel())) === JSON.stringify(counted(f[1]));
+    } else if (line[0] === 'T') {
+      good = JSON.stringify(Array.from(fd.kernelTiled())) === JSON.stringify(counted(f[1]));
+    } else if (line[0] === 'B') {
+      const m = f[1][3];
+      const b = new fd.Buffer(f[1][0], f[1][1], f[1][2]);
+      for (const a of f.slice(2, 2 + m)) {
+        if (a[0] === 1) b.clear(a[1]);
+        else if (a[0] === 2) b.rect(a[1], a[2], a[3], a[4], a[5]);
+        else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+        else b.blend(a[1]);
+      }
+      const want = counted(f[4 + m]);
+      let got = null;
+      const r = code(() => { got = b.bins(f[2 + m][0]); });
+      good = r === f[3 + m][0] && (r !== 0 || (JSON.stringify(Array.from(got.words)) === JSON.stringify(want) && got.longest === want[3]));
     } else if (line[0] === 'C') {
       let have;
       try { const i = fd.check(counted(f[1])); have = [0, i.width, i.height, i.commands]; }
