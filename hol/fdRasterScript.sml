@@ -450,3 +450,15 @@ Proof
   (rpt BasicProvers.VAR_EQ_TAC >> `x' < h * w` by (qpat_x_assum `x' < _` mp_tac >> fs[markerTheory.Abbrev_def]) >> `x' < gs * ngroups` by metis_tac[LESS_LESS_EQ_TRANS] >>
   qpat_x_assum `!v. v < h * w ==> _` (qspec_then `x'` mp_tac) >> simp[draw_def, listTheory.EL_GENLIST])
 QED
+
+(* ---- For the tiled kernel (fdTile), which runs the same step ---- *)
+
+Theorem step_run = step_run;
+Theorem cstep_mode = cstep_mode;
+Theorem pixst_setreg = pixst_setreg;
+Theorem load_cmd = load_cmd;
+Theorem decode_facts = decode_facts;
+Theorem urem_n2w = urem_n2w;
+Theorem udiv_n2w = udiv_n2w;
+Theorem lo_w = lo_w;
+Theorem b2w_ne = b2w_ne;

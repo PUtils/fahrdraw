@@ -118,3 +118,34 @@ End
 Definition raster_kernel_def:
   raster_kernel = <| body := raster ; shared := 0 |>
 End
+
+(* The tiled kernel: raster's step over only the commands its tile's list names (buffer 2, the bins). Its further registers: ts 23, tw 24, tile 25, lo 26, hi 27. *)
+Definition tiled_def:
+  tiled =
+  (Seq (Set 19 GlobalId)
+    (Seq (Load 20 (Buf 0) (Const 3w))
+      (Seq (Load 21 (Buf 0) (Const 4w))
+        (If (Bin ULt (Reg 19) (Bin IMul (Reg 20) (Reg 21)))
+          (Seq (Set 10 (Bin URem (Reg 19) (Reg 20)))
+            (Seq (Set 11 (Bin UDiv (Reg 19) (Reg 20)))
+              (Seq (Set 17 (Bin IAdd (Bin IMul (Reg 10) (Const 16w)) (Const 8w)))
+                (Seq (Set 16 (Bin IAdd (Bin IMul (Reg 11) (Const 16w)) (Const 8w)))
+                  (Seq (Load 3 (Buf 1) (Reg 19))
+                    (Seq (Set 4 (Const 0w))
+                      (Seq (Load 23 (Buf 2) (Const 0w))
+                        (Seq (Load 24 (Buf 2) (Const 1w))
+                          (Seq (Set 25 (Bin IAdd (Bin IMul (Bin UDiv (Reg 11) (Reg 23)) (Reg 24)) (Bin UDiv (Reg 10) (Reg 23))))
+                            (Seq (Load 26 (Buf 2) (Bin IAdd (Reg 25) (Const 4w)))
+                              (Seq (Load 27 (Buf 2) (Bin IAdd (Reg 25) (Const 5w)))
+                                (Seq (Loop 22 0
+                                    (If (Bin ULt (Bin IAdd (Reg 26) (Reg 22)) (Reg 27))
+                                      (Seq (Load 5 (Buf 2) (Bin IAdd (Reg 26) (Reg 22)))
+                                        rk_step)
+                                      Skip))
+                                  (Store (Buf 1) (Reg 19) (Reg 3))))))))))))))
+          Skip))))
+End
+
+Definition tiled_kernel_def:
+  tiled_kernel = <| body := tiled ; shared := 0 |>
+End

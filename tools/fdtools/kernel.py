@@ -215,4 +215,11 @@ def hol_theory():
         named.append(('rk_' + n, t))
     out += ['Definition raster_def:', '  raster =', '  ' + hol_s(body, 1, named), 'End', '',
             'Definition raster_kernel_def:', '  raster_kernel = <| body := raster ; shared := 0 |>', 'End', '']
+    tbody, tparts, tregs = tiled(named=True)
+    tnamed = [('rk_' + n, tparts[n]) for n in ORDER]
+    new = sorted(((n, r) for n, r in tregs.items() if n not in regs), key=lambda x: x[1])
+    out += ['(* The tiled kernel: raster\'s step over only the commands its tile\'s list names (buffer 2, the bins). Its further registers: ' +
+            ', '.join('%s %d' % (n, r) for n, r in new) + '. *)',
+            'Definition tiled_def:', '  tiled =', '  ' + hol_s(tbody, 1, tnamed), 'End', '',
+            'Definition tiled_kernel_def:', '  tiled_kernel = <| body := tiled ; shared := 0 |>', 'End', '']
     return '\n'.join(out)
