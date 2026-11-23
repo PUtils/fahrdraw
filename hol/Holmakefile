@@ -1,2 +1,6 @@
 INCLUDES = ../third_party/nanoFahr/hol/gpu ../third_party/nanoFahr/hol/gpu/interp $(CAKEMLDIR)/pancake/semantics $(CAKEMLDIR)/pancake/parser $(CAKEMLDIR)/misc
 HOLHEAP = $(CAKEMLDIR)/misc/cakeml-heap
+
+# fdCoreProg reads core/fd.pnk when it is built, so it must be rebuilt when that file changes.
+fdCoreProgTheory.sml fdCoreProgTheory.sig fdCoreProgTheory.uo fdCoreProgTheory.ui: ../core/fd.pnk
+fdBinsProgTheory.sml fdBinsProgTheory.sig fdBinsProgTheory.uo fdBinsProgTheory.ui: ../core/bins.pnk

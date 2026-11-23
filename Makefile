@@ -7,9 +7,9 @@ NF := third_party/nanoFahr/hol/gpu/interp
 all: build/fdinterp build/libfahrdraw.a build/fdcore_test
 
 # The library: core/fd.pnk compiled by CakeML, with its C entry points, and the C side over them.
-build/fd_pk.S: core/fd.pnk
+build/fd_pk.S: core/fd.pnk core/bins.pnk
 	mkdir -p build
-	"$(CAKE)/cake" --pancake --target=$(TARGET) --main_return=true < core/fd.pnk > $@
+	cat core/fd.pnk core/bins.pnk | "$(CAKE)/cake" --pancake --target=$(TARGET) --main_return=true > $@
 
 build/libfahrdraw.a: build/fd_pk.S src/fahrdraw.c src/fd_kernel.c include/fahrdraw.h
 	cc -O2 -c -o build/fd_pk.o build/fd_pk.S

@@ -1,5 +1,5 @@
 (* core/fd.pnk, fahrdraw's checker and encoder: each function a constant holding its body, core_code their code-table entries, and
-   core_in saying a code table holds them. Holmake does not see core/fd.pnk: touch this file after editing it. *)
+   core_in saying a code table holds them. The Holmakefile rebuilds it when core/fd.pnk changes. *)
 Theory fdCoreProg
 Ancestors
   panSem panLang panPtreeConversion
