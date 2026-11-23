@@ -46,7 +46,8 @@ dispatch, so the kernel never sees one.
 **One thread per pixel.** Thread `t` draws pixel `(t mod W, t div W)`: it starts from the pixel's value, runs the commands in order in a
 FahrGPU loop bounded by `count`, and stores its pixel once at the end. No thread reads or writes another's pixel, so the dispatch has
 no race and its result is the same in every schedule without appeal to schedule independence. Tiles, binning commands to the tiles
-they touch, come later, as a faster kernel proved equal to this one.
+they touch, are a faster kernel proved equal to this one: the binner runs on the CPU, in the Pancake core, for a tile size from 1 to
+2048, and the tiled kernel's threads run only their tile's list.
 
 **Written as the definition's own syntax.** The kernel is a FahrGPU `stmt` in HOL, so the proofs speak about it directly, and its words
 are computed from it in HOL (the loader's format, by an encoder proved to read back) and emitted as a C array and a `.fgk` file. Once
@@ -99,12 +100,13 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 3. The Pancake core, `fahrdraw.h`, and the C and Python bindings, then the rest. **Done:** the core, the C ABI and the Python
    binding, built and tested, and the core proved (`encode_check`, `check_correct`, `begin_correct`, `emit_correct`). The other
    bindings (C++, Rust, JavaScript, the JVM, Zig) are built and tested against shared vectors, and the entry points proved.
-4. Images and sampling; tiles; text.
+4. Tiles; images and sampling; text. **Tiles done:** the tiled kernel proved equal to the raster kernel (`tiled_correct`,
+   `tiled_draws`), and the Pancake binner proved to write the specified bins (`bins_correct`).
 
 ## Open
 
 - **Antialiasing** without giving up exactness: a fixed grid of samples per pixel, counted in integers, costs a factor of the grid.
 - **sRGB:** blending in sRGB bytes is cheap and what most 2D libraries do; linear light needs a table, exactly specified.
-- **Speed on the interpreter.** One thread per pixel over every command is slow for big scenes on the CPU; tiles are the answer, and
-  are why they are planned.
+- **Speed on the interpreter.** One thread per pixel over every command is slow for big scenes on the CPU; the tiled kernel is about
+  50 times faster on the test scenes.
 - **The pixel format** is not fixed in nanoFahr's design yet; this one is proposed to it.

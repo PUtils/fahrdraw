@@ -102,6 +102,15 @@ checker, with the commands it was given.
 **`fd_pk_check_correct`**, **`fd_pk_begin_correct`**, **`fd_pk_emit_correct`** ([`hol/fdEntryScript.sml`](hol/fdEntryScript.sml)): the
 export funs C calls each run their core function and store its answer in the control block, and change nothing else.
 
+**Tiles.** `tiled_correct` ([`hol/fdTileScript.sml`](hol/fdTileScript.sml)): the tiled kernel, given bins that list, for each
+tile, the commands that can touch it, draws the same image as the raster kernel. `bins_sound` and `tiled_draws`
+([`hol/fdBinsScript.sml`](hol/fdBinsScript.sml)): the bins `bins` specifies, for any tile size from 1 to 2048, are such bins, so the
+tiled kernel on them draws `draw`. `tiled_words_load`: the shipped words of [`kernel/tiled.fgk`](kernel/tiled.fgk) decode to that
+kernel. **`bins_correct`** and **`fd_pk_bins_correct`** ([`hol/fdBinCoreScript.sml`](hol/fdBinCoreScript.sml)): the Pancake
+binner in [`core/bins.pnk`](core/bins.pnk), on a buffer the checker passes, answers 11 for a tile size outside 1 to 2048, 9 when
+the bins do not fit the room given, and otherwise 0, having written exactly the words of `bins` and the count and the longest list,
+and nothing else; its entry point stores that answer. When it answers 9 nothing is said of the memory it leaves.
+
 Not proved: the few lines of C that lay the buffers out and call the entry points, and the link from Pancake's semantics to the
 compiled object. CakeML's compiler theorem for Pancake (`pan_to_target_compile_semantics`) is about a whole program run from `main`;
 it says nothing about an `export fun` called from C after `main` has returned, which is how this library is used.
