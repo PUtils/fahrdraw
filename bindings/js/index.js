@@ -1,0 +1,142 @@
+'use strict';
+// fahrdraw for Node: a thin binding over fahrdraw.h, the library's flat C ABI, through koffi (as Dragoman's is: the ABI is a few
+// integers and an opaque pointer, so a compiled addon would buy nothing). Every check is the library's (core/fd.pnk); this module
+// only moves arguments and answers, and turns an answer other than FD_OK into an FdError.
+//
+//   const fd = require('fahrdraw');
+//   const b = new fd.Buffer(320, 200);
+//   b.clear(fd.rgba(20, 24, 40));
+//   b.blend(fd.OVER);
+//   b.tri(16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fd.rgba(63, 63, 209, 230));
+//   const words = b.words();     // the command buffer, for FahrGPU: a Uint32Array
+//   const kernel = fd.kernel();  // the raster kernel's words, for FahrGPU's loader
+//
+// The library is initialised on first use (call init first to choose its memory). Node runs this module on one thread, which is
+// what the library needs. A buffer lives in the library's memory for as long as the library does: there is nothing to free.
+const koffi = require('koffi');
+const path = require('node:path');
+
+const ABI_VERSION = 1;
+const REPLACE = 0, OVER = 1;
+const MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
+const REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
+  6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument'};
+
+class FdError extends Error {
+  constructor(code) {
+    super(REASONS[code] || 'error ' + code);
+    this.name = 'FdError';
+    this.code = code;
+  }
+}
+
+function libraryNames() {
+  if (process.platform === 'darwin') return ['libfahrdraw.dylib'];
+  if (process.platform === 'win32') return ['fahrdraw.dll'];
+  return ['libfahrdraw.so'];
+}
+
+let lib = null;
+let started = false;
+
+/** Loads the native library: FAHRDRAW_LIB, then native/ beside this file, then ../../build, then the system's paths. */
+function load() {
+  if (lib) return lib;
+  const tried = [];
+  const candidates = [process.env.FAHRDRAW_LIB].filter(Boolean);
+  for (const n of libraryNames()) {
+    candidates.push(path.join(__dirname, 'native', n), path.join(__dirname, '..', '..', 'build', n), n);
+  }
+  let native = null;
+  for (const c of candidates) {
+    tried.push(c);
+    try { native = koffi.load(c); break; } catch { /* the next */ }
+  }
+  if (!native) throw new Error('libfahrdraw not found; looked for ' + tried.join(', ') + '. Set FAHRDRAW_LIB.');
+  koffi.opaque('fd_buf');
+  const info = koffi.struct('fd_info', {width: 'uint32_t', height: 'uint32_t', commands: 'uint32_t'});
+  lib = {
+    abi: native.func('int fd_abi_version()'),
+    init: native.func('int fd_init(uint64_t)'),
+    begin: native.func('int fd_begin(uint32_t, uint32_t, uint32_t, _Out_ fd_buf **)'),
+    clear: native.func('int fd_clear(fd_buf *, uint32_t)'),
+    rect: native.func('int fd_rect(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
+    tri: native.func('int fd_tri(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
+    blend: native.func('int fd_blend(fd_buf *, uint32_t)'),
+    words: native.func('int fd_words(const fd_buf *, _Out_ uint32_t *, size_t, _Out_ size_t *)'),
+    check: native.func('int fd_check(const uint32_t *, size_t, _Out_ fd_info *)'),
+    kernel: native.func('const uint32_t *fd_kernel(_Out_ size_t *)'),
+    rgba: native.func('uint32_t fd_rgba(uint8_t, uint8_t, uint8_t, uint8_t)'),
+    info,
+  };
+  if (lib.abi() !== ABI_VERSION) {
+    const a = lib.abi();
+    lib = null;
+    throw new Error('libfahrdraw speaks ABI ' + a + ', this binding ' + ABI_VERSION);
+  }
+  return lib;
+}
+
+function ok(r) {
+  if (r !== 0) throw new FdError(r);
+}
+
+/** Initialises the library with heapBytes of memory for command buffers; optional, the first use does it with 64 MiB. */
+function init(heapBytes = 64 * 1024 * 1024) {
+  const l = load();
+  if (started) throw new FdError(10);
+  ok(l.init(heapBytes));
+  started = true;
+}
+
+function ready() {
+  if (!started) init();
+  return lib;
+}
+
+/** A premultiplied pixel from straight 8-bit channels. */
+function rgba(r, g, b, a = 255) {
+  return load().rgba(r, g, b, a);
+}
+
+const u32 = (x) => x >>> 0;
+
+/** A command buffer for a width x height image, with room for capacity words. */
+class Buffer {
+  constructor(width, height, capacity = 4096) {
+    const out = [null];
+    ok(ready().begin(u32(width), u32(height), u32(capacity), out));
+    this._b = out[0];
+  }
+  clear(colour) { ok(lib.clear(this._b, u32(colour))); }
+  rect(x0, y0, x1, y1, colour) { ok(lib.rect(this._b, u32(x0), u32(y0), u32(x1), u32(y1), u32(colour))); }
+  tri(x0, y0, x1, y1, x2, y2, colour) {
+    ok(lib.tri(this._b, u32(x0), u32(y0), u32(x1), u32(y1), u32(x2), u32(y2), u32(colour)));
+  }
+  blend(mode) { ok(lib.blend(this._b, u32(mode))); }
+  /** The buffer's words, as a Uint32Array. */
+  words() {
+    const n = [0];
+    ok(lib.words(this._b, null, 0, n));
+    const out = new Uint32Array(n[0]);
+    ok(lib.words(this._b, out, out.length, n));
+    return out.subarray(0, n[0]);
+  }
+}
+
+/** {width, height, commands} of a command buffer the kernel may run; throws FdError otherwise. */
+function check(words) {
+  const w = Uint32Array.from(words);
+  const info = {};
+  ok(ready().check(w, w.length, info));
+  return {width: info.width, height: info.height, commands: info.commands};
+}
+
+/** The raster kernel's words, for FahrGPU's loader, as a Uint32Array. */
+function kernel() {
+  const n = [0];
+  const p = ready().kernel(n);
+  return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
+}
+
+module.exports = {ABI_VERSION, REPLACE, OVER, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, check, kernel};

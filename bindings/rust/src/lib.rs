@@ -1,0 +1,171 @@
+//! fahrdraw: an exact rendering library for FahrGPU. A thin binding over `fahrdraw.h`, the library's flat C ABI: every check is the
+//! library's (`core/fd.pnk`), and this crate only moves arguments and answers, turning an answer other than `FD_OK` into an
+//! [`Error`].
+//!
+//! ```no_run
+//! let mut b = fahrdraw::Buffer::new(320, 200, 4096)?;
+//! b.clear(fahrdraw::rgba(20, 24, 40, 255))?;
+//! b.blend(fahrdraw::OVER)?;
+//! b.tri(16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fahrdraw::rgba(63, 63, 209, 230))?;
+//! let words = b.words()?;            // the command buffer, for FahrGPU
+//! let kernel = fahrdraw::kernel()?;  // the raster kernel's words, for FahrGPU's loader
+//! # Ok::<(), fahrdraw::Error>(())
+//! ```
+//!
+//! The library is not thread safe and must be initialised once; this crate holds one lock over every call and initialises the
+//! library on first use (with [`init`] to choose its memory), so the API is safe from any thread. A buffer lives in the library's
+//! memory for as long as the library does: there is nothing to free.
+
+mod ffi;
+
+use std::fmt;
+use std::sync::{Mutex, MutexGuard};
+
+/// The ABI this crate was written against.
+pub const ABI_VERSION: i32 = 1;
+pub const REPLACE: u32 = 0;
+pub const OVER: u32 = 1;
+pub const MAX_SIDE: u32 = 2048;
+pub const SUB: u32 = 16;
+pub const MAX_FIXED: u32 = 32768;
+
+/// An answer other than `FD_OK`: [`Error::code`] is the `FD_E_*` number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Error(pub i32);
+
+impl Error {
+    pub fn code(self) -> i32 {
+        self.0
+    }
+    pub fn reason(self) -> &'static str {
+        match self.0 {
+            1 => "header",
+            2 => "size",
+            3 => "command",
+            4 => "colour not premultiplied",
+            5 => "rectangle out of range",
+            6 => "triangle out of range",
+            7 => "blend mode",
+            8 => "trailing words",
+            9 => "no room in the buffer",
+            10 => "library state",
+            11 => "argument",
+            _ => "error",
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "fahrdraw: {} ({})", self.reason(), self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+const NO_ABI: i32 = -1;
+static LIB: Mutex<bool> = Mutex::new(false);
+
+fn ok(r: i32) -> Result<(), Error> {
+    if r == 0 { Ok(()) } else { Err(Error(r)) }
+}
+
+fn start(heap_bytes: u64) -> Result<MutexGuard<'static, bool>, Error> {
+    let mut g = LIB.lock().unwrap_or_else(|e| e.into_inner());
+    if !*g {
+        if unsafe { ffi::fd_abi_version() } != ABI_VERSION {
+            return Err(Error(NO_ABI));
+        }
+        ok(unsafe { ffi::fd_init(heap_bytes) })?;
+        *g = true;
+    }
+    Ok(g)
+}
+
+fn lib() -> Result<MutexGuard<'static, bool>, Error> {
+    start(64 << 20)
+}
+
+/// Initialises the library with `heap_bytes` of memory for command buffers. Optional: the first call of anything else does it with
+/// 64 MiB. An error if the library is already initialised.
+pub fn init(heap_bytes: u64) -> Result<(), Error> {
+    let g = LIB.lock().unwrap_or_else(|e| e.into_inner());
+    if *g {
+        return Err(Error(10));
+    }
+    drop(g);
+    start(heap_bytes).map(|_| ())
+}
+
+/// A premultiplied pixel from straight 8-bit channels.
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
+    unsafe { ffi::fd_rgba(r, g, b, a) }
+}
+
+/// What [`check`] found in a buffer it accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Info {
+    pub width: u32,
+    pub height: u32,
+    pub commands: u32,
+}
+
+/// A command buffer for a `width` x `height` image, with room for `capacity` words.
+pub struct Buffer {
+    b: *mut ffi::FdBuf,
+}
+
+// Every use of the pointer is under LIB's lock.
+unsafe impl Send for Buffer {}
+
+impl Buffer {
+    pub fn new(width: u32, height: u32, capacity: u32) -> Result<Buffer, Error> {
+        let _g = lib()?;
+        let mut b = std::ptr::null_mut();
+        ok(unsafe { ffi::fd_begin(width, height, capacity, &mut b) })?;
+        Ok(Buffer { b })
+    }
+    pub fn clear(&mut self, colour: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_clear(self.b, colour) })
+    }
+    pub fn rect(&mut self, x0: u32, y0: u32, x1: u32, y1: u32, colour: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_rect(self.b, x0, y0, x1, y1, colour) })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn tri(&mut self, x0: u32, y0: u32, x1: u32, y1: u32, x2: u32, y2: u32, colour: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_tri(self.b, x0, y0, x1, y1, x2, y2, colour) })
+    }
+    pub fn blend(&mut self, mode: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_blend(self.b, mode) })
+    }
+    /// The buffer's words.
+    pub fn words(&self) -> Result<Vec<u32>, Error> {
+        let _g = lib()?;
+        let mut n = 0usize;
+        ok(unsafe { ffi::fd_words(self.b, std::ptr::null_mut(), 0, &mut n) })?;
+        let mut out = vec![0u32; n];
+        ok(unsafe { ffi::fd_words(self.b, out.as_mut_ptr(), out.len(), &mut n) })?;
+        out.truncate(n);
+        Ok(out)
+    }
+}
+
+/// The shape of a command buffer the kernel may run, or why it may not.
+pub fn check(words: &[u32]) -> Result<Info, Error> {
+    let _g = lib()?;
+    let mut i = ffi::FdInfo::default();
+    ok(unsafe { ffi::fd_check(words.as_ptr(), words.len(), &mut i) })?;
+    Ok(Info { width: i.width, height: i.height, commands: i.commands })
+}
+
+/// The raster kernel's words, for FahrGPU's loader.
+pub fn kernel() -> Result<Vec<u32>, Error> {
+    let _g = lib()?;
+    let mut n = 0usize;
+    let p = unsafe { ffi::fd_kernel(&mut n) };
+    Ok(unsafe { std::slice::from_raw_parts(p, n) }.to_vec())
+}

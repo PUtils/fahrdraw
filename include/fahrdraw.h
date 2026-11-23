@@ -15,6 +15,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define FD_ABI_VERSION 1    /* bumped only when an existing symbol changes meaning */
 #define FD_VERSION "0.1.0"
 
@@ -70,5 +74,9 @@ const uint32_t *fd_kernel(size_t *n);
 
 /* A premultiplied pixel from straight 8-bit channels. */
 uint32_t fd_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

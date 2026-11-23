@@ -1,0 +1,13 @@
+[package]
+name = "fahrdraw"
+description = "An exact rendering library for FahrGPU: draw commands in, the same pixels everywhere"
+license = "MIT"
+repository = "https://github.com/PUtils/fahrdraw"
+edition = "2021"
+version = "0.1.0"
+
+[lib]
+name = "fahrdraw"
+path = "src/lib.rs"
+
+[dependencies]

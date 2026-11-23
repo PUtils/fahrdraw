@@ -1,0 +1,107 @@
+// fahrdraw for C++: a header-only wrapper over fahrdraw.h, the library's flat C ABI. Every check is the library's (core/fd.pnk);
+// this header only moves arguments and answers, and turns an answer other than FD_OK into a fahrdraw::error. C++17.
+//
+//     fahrdraw::init();
+//     fahrdraw::buffer b(320, 200);
+//     b.clear(fahrdraw::rgba(20, 24, 40));
+//     b.blend(fahrdraw::over);
+//     b.tri(16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fahrdraw::rgba(63, 63, 209, 230));
+//     std::vector<uint32_t> words = b.words();    // the command buffer, for FahrGPU
+//     auto k = fahrdraw::kernel();                 // the raster kernel's words, for FahrGPU's loader
+//
+// The rules of fahrdraw.h hold: init once, before anything else; not thread safe. A buffer lives in the library's memory for as
+// long as the library does, so a fahrdraw::buffer is a handle, cheap to copy, and there is nothing to free.
+#ifndef FAHRDRAW_HPP
+#define FAHRDRAW_HPP
+
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "fahrdraw.h"
+
+namespace fahrdraw {
+
+constexpr int abi_version = 1;    // the ABI this header was written against
+constexpr uint32_t replace = FD_REPLACE, over = FD_OVER;
+constexpr uint32_t max_side = FD_MAX_SIDE, sub = FD_SUB, max_fixed = FD_MAX_FIXED;
+
+inline const char *reason(int code) {
+    switch (code) {
+    case FD_E_HEADER: return "header";
+    case FD_E_SIZE: return "size";
+    case FD_E_COMMAND: return "command";
+    case FD_E_COLOUR: return "colour not premultiplied";
+    case FD_E_RECT: return "rectangle out of range";
+    case FD_E_TRIANGLE: return "triangle out of range";
+    case FD_E_BLEND: return "blend mode";
+    case FD_E_TRAILING: return "trailing words";
+    case FD_E_FULL: return "no room in the buffer";
+    case FD_E_STATE: return "library state";
+    case FD_E_ARG: return "argument";
+    default: return "error";
+    }
+}
+
+// An answer other than FD_OK; code() is the FD_E_* number.
+class error : public std::runtime_error {
+public:
+    explicit error(int code) : std::runtime_error(reason(code)), code_(code) {}
+    int code() const noexcept { return code_; }
+private:
+    int code_;
+};
+
+inline void ok(int r) { if (r != FD_OK) throw error(r); }
+
+// Checks the library speaks this header's ABI, then fd_init. Call once.
+inline void init(uint64_t heap_bytes = 64ull << 20) {
+    if (fd_abi_version() != abi_version) throw std::runtime_error("libfahrdraw speaks another ABI");
+    ok(fd_init(heap_bytes));
+}
+
+inline uint32_t rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) { return fd_rgba(r, g, b, a); }
+
+// What check found in a buffer it accepts.
+struct info { uint32_t width, height, commands; };
+
+class buffer {
+public:
+    buffer(uint32_t width, uint32_t height, uint32_t capacity = 4096) { ok(fd_begin(width, height, capacity, &b_)); }
+    void clear(uint32_t colour) { ok(fd_clear(b_, colour)); }
+    void rect(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t colour) { ok(fd_rect(b_, x0, y0, x1, y1, colour)); }
+    void tri(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t colour) {
+        ok(fd_tri(b_, x0, y0, x1, y1, x2, y2, colour));
+    }
+    void blend(uint32_t mode) { ok(fd_blend(b_, mode)); }
+    std::vector<uint32_t> words() const {
+        size_t n = 0;
+        ok(fd_words(b_, nullptr, 0, &n));
+        std::vector<uint32_t> out(n);
+        ok(fd_words(b_, out.data(), out.size(), &n));
+        out.resize(n);
+        return out;
+    }
+private:
+    fd_buf *b_ = nullptr;
+};
+
+// The shape of a command buffer the kernel may run; throws fahrdraw::error otherwise.
+inline info check(const std::vector<uint32_t> &words) {
+    fd_info i{};
+    ok(fd_check(words.data(), words.size(), &i));
+    return {i.width, i.height, i.commands};
+}
+
+// The raster kernel's words, for FahrGPU's loader.
+inline std::vector<uint32_t> kernel() {
+    size_t n = 0;
+    const uint32_t *p = fd_kernel(&n);
+    return std::vector<uint32_t>(p, p + n);
+}
+
+}  // namespace fahrdraw
+
+#endif

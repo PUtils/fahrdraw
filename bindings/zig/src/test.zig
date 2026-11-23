@@ -1,0 +1,92 @@
+//! The binding against the library, on the shared vectors (tests/make_vectors.py, written to build/vectors.txt by `make`): every
+//! answer and every word the reference's. FAHRDRAW_VECTORS names another file.
+//!
+//!     zig test src/test.zig -I../../include -L../../build -lfahrdraw -lc
+const std = @import("std");
+const fd = @import("fahrdraw.zig");
+
+fn numbers(allocator: std.mem.Allocator, field: []const u8) ![]u64 {
+    var out: std.ArrayList(u64) = .empty;
+    var it = std.mem.tokenizeAny(u8, field, " \t\r");
+    while (it.next()) |t| try out.append(allocator, std.fmt.parseInt(u64, t, 10) catch continue);
+    return out.toOwnedSlice(allocator);
+}
+
+fn counted(f: []const u64) []const u64 {
+    return f[1 .. 1 + f[0]];
+}
+
+fn sameWords(a: []const u32, b: []const u64) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| if (x != y) return false;
+    return true;
+}
+
+fn codeOf(r: fd.Error!void) u64 {
+    r catch |e| return fd.code(e);
+    return 0;
+}
+
+test "the vectors" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try fd.init(64 << 20);
+    const path = std.process.getEnvVarOwned(a, "FAHRDRAW_VECTORS") catch try a.dupe(u8, "../../build/vectors.txt");
+    const text = try std.fs.cwd().readFileAlloc(a, path, 1 << 26);
+    var tests: usize = 0;
+    var bad: usize = 0;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        var fs: std.ArrayList([]u64) = .empty;
+        var parts = std.mem.splitScalar(u8, line, '|');
+        while (parts.next()) |p| try fs.append(a, try numbers(a, p));
+        const f = fs.items;
+        var good = true;
+        switch (line[0]) {
+            'K' => good = sameWords(fd.kernel(), counted(f[1])),
+            'C' => {
+                const w = try a.alloc(u32, f[1][0]);
+                for (w, counted(f[1])) |*x, y| x.* = @intCast(y);
+                if (fd.check(w)) |i| {
+                    good = f[2].len == 4 and f[2][0] == 0 and f[2][1] == i.width and f[2][2] == i.height and f[2][3] == i.commands;
+                } else |e| {
+                    good = f[2].len == 1 and f[2][0] == fd.code(e);
+                }
+            },
+            else => {
+                const m: usize = @intCast(f[1][3]);
+                var have: std.ArrayList(u64) = .empty;
+                var words: []const u32 = &.{};
+                if (fd.Buffer.begin(@intCast(f[1][0]), @intCast(f[1][1]), @intCast(f[1][2]))) |b| {
+                    try have.append(a, 0);
+                    for (f[2 .. 2 + m]) |x| {
+                        const u = struct {
+                            fn at(v: []const u64, k: usize) u32 {
+                                return @intCast(v[k]);
+                            }
+                        }.at;
+                        try have.append(a, codeOf(switch (x[0]) {
+                            1 => b.clear(u(x, 1)),
+                            2 => b.rect(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5)),
+                            3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
+                            else => b.blend(u(x, 1)),
+                        }));
+                    }
+                    words = try b.words(a);
+                } else |e| try have.append(a, fd.code(e));
+                good = std.mem.eql(u64, have.items, f[2 + m]) and sameWords(words, counted(f[3 + m]));
+            },
+        }
+        tests += 1;
+        if (!good) {
+            bad += 1;
+            if (bad <= 5) std.debug.print("WRONG: {s}\n", .{line[0..@min(line.len, 160)]});
+        }
+    }
+    std.debug.print("{d} vectors through the Zig binding, {d} wrong\n", .{ tests, bad });
+    try std.testing.expectEqual(@as(usize, 0), bad);
+    try std.testing.expectError(error.Size, fd.Buffer.begin(0, 1, 100));
+    try std.testing.expectError(error.State, fd.init(1 << 20));
+}

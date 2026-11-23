@@ -1,0 +1,122 @@
+//! fahrdraw for Zig: a thin binding over fahrdraw.h, the library's flat C ABI, whose declarations come from the header itself
+//! through @cImport, so there is no second copy of the ABI to drift from it. Every check is the library's (core/fd.pnk); this file
+//! only moves arguments and answers, and turns an answer other than FD_OK into an Error. Written for Zig 0.15.
+//!
+//!     try fahrdraw.init(64 << 20);
+//!     const b = try fahrdraw.Buffer.begin(320, 200, 4096);
+//!     try b.clear(fahrdraw.rgba(20, 24, 40, 255));
+//!     try b.blend(fahrdraw.over);
+//!     try b.tri(16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fahrdraw.rgba(63, 63, 209, 230));
+//!     const words = try b.words(allocator);   // the command buffer, for FahrGPU; the caller frees it
+//!     const k = fahrdraw.kernel();            // the raster kernel's words, for FahrGPU's loader; the library's memory
+//!
+//! The rules of fahrdraw.h hold: init once, before anything else; not thread safe. A buffer lives in the library's memory for as
+//! long as the library does, so a Buffer is a handle, and there is nothing to free.
+const std = @import("std");
+const c = @cImport(@cInclude("fahrdraw.h"));
+
+/// The ABI this binding was written against.
+pub const abi_version = 1;
+pub const replace: u32 = c.FD_REPLACE;
+pub const over: u32 = c.FD_OVER;
+pub const max_side: u32 = c.FD_MAX_SIDE;
+pub const sub: u32 = c.FD_SUB;
+pub const max_fixed: u32 = c.FD_MAX_FIXED;
+
+pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Abi, Unknown };
+
+fn ok(r: c_int) Error!void {
+    return switch (r) {
+        0 => {},
+        1 => error.Header,
+        2 => error.Size,
+        3 => error.Command,
+        4 => error.Colour,
+        5 => error.Rect,
+        6 => error.Triangle,
+        7 => error.Blend,
+        8 => error.Trailing,
+        9 => error.Full,
+        10 => error.State,
+        11 => error.Arg,
+        else => error.Unknown,
+    };
+}
+
+/// The FD_E_* number of an Error, or 0 for error.Abi and error.Unknown, which the library does not answer.
+pub fn code(e: Error) u32 {
+    return switch (e) {
+        error.Header => 1,
+        error.Size => 2,
+        error.Command => 3,
+        error.Colour => 4,
+        error.Rect => 5,
+        error.Triangle => 6,
+        error.Blend => 7,
+        error.Trailing => 8,
+        error.Full => 9,
+        error.State => 10,
+        error.Arg => 11,
+        error.Abi, error.Unknown => 0,
+    };
+}
+
+/// Checks the library speaks this binding's ABI, then fd_init. Call once, before anything else.
+pub fn init(heap_bytes: u64) Error!void {
+    if (c.fd_abi_version() != abi_version) return error.Abi;
+    try ok(c.fd_init(heap_bytes));
+}
+
+/// A premultiplied pixel from straight 8-bit channels.
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
+    return c.fd_rgba(r, g, b, a);
+}
+
+/// What check found in a buffer it accepts.
+pub const Info = struct { width: u32, height: u32, commands: u32 };
+
+/// A command buffer for a width x height image, with room for capacity words.
+pub const Buffer = struct {
+    b: *c.fd_buf,
+
+    pub fn begin(width: u32, height: u32, capacity: u32) Error!Buffer {
+        var p: ?*c.fd_buf = null;
+        try ok(c.fd_begin(width, height, capacity, &p));
+        return .{ .b = p orelse return error.Unknown };
+    }
+    pub fn clear(self: Buffer, colour: u32) Error!void {
+        return ok(c.fd_clear(self.b, colour));
+    }
+    pub fn rect(self: Buffer, x0: u32, y0: u32, x1: u32, y1: u32, colour: u32) Error!void {
+        return ok(c.fd_rect(self.b, x0, y0, x1, y1, colour));
+    }
+    pub fn tri(self: Buffer, x0: u32, y0: u32, x1: u32, y1: u32, x2: u32, y2: u32, colour: u32) Error!void {
+        return ok(c.fd_tri(self.b, x0, y0, x1, y1, x2, y2, colour));
+    }
+    pub fn blend(self: Buffer, mode: u32) Error!void {
+        return ok(c.fd_blend(self.b, mode));
+    }
+    /// The buffer's words, in memory from allocator that the caller frees.
+    pub fn words(self: Buffer, allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u32 {
+        var n: usize = 0;
+        try ok(c.fd_words(self.b, null, 0, &n));
+        const out = try allocator.alloc(u32, n);
+        errdefer allocator.free(out);
+        try ok(c.fd_words(self.b, out.ptr, out.len, &n));
+        return out;
+    }
+};
+
+/// The shape of a command buffer the kernel may run, or why it may not.
+pub fn check(w: []const u32) Error!Info {
+    var i: c.fd_info = undefined;
+    try ok(c.fd_check(w.ptr, w.len, &i));
+    return .{ .width = i.width, .height = i.height, .commands = i.commands };
+}
+
+/// The raster kernel's words, for FahrGPU's loader. They are the library's: do not free them.
+pub fn kernel() []const u32 {
+    var n: usize = 0;
+    const p = c.fd_kernel(&n);
+    return p[0..n];
+}

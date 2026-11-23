@@ -5,3 +5,6 @@ __pycache__/
 *.uo
 *.ui
 *.dumpedheap
+bindings/rust/target/
+bindings/js/node_modules/
+.claude/

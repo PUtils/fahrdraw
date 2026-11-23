@@ -1,0 +1,78 @@
+//! The binding against the library, on the shared vectors (tests/make_vectors.py, written to build/vectors.txt by `make`): every
+//! answer and every word the reference's. FAHRDRAW_VECTORS names another file.
+use std::fs;
+
+fn fields(line: &str) -> Vec<Vec<u64>> {
+    line.split('|').map(|f| f.split_whitespace().filter_map(|x| x.parse().ok()).collect()).collect()
+}
+
+fn counted(f: &[u64]) -> Vec<u32> {
+    f[1..1 + f[0] as usize].iter().map(|&x| x as u32).collect()
+}
+
+fn code<T>(r: Result<T, fahrdraw::Error>) -> u64 {
+    match r {
+        Ok(_) => 0,
+        Err(e) => e.code() as u64,
+    }
+}
+
+#[test]
+fn vectors() {
+    let path = std::env::var("FAHRDRAW_VECTORS")
+        .unwrap_or_else(|_| format!("{}/../../build/vectors.txt", env!("CARGO_MANIFEST_DIR")));
+    let text = fs::read_to_string(&path).expect("no vectors: run `make build/vectors.txt`");
+    let (mut tests, mut bad) = (0, 0);
+    for line in text.lines() {
+        let f = fields(line);
+        let good = match line.as_bytes()[0] {
+            b'K' => fahrdraw::kernel().unwrap() == counted(&f[1]),
+            b'C' => {
+                let have = match fahrdraw::check(&counted(&f[1])) {
+                    Ok(i) => vec![0, i.width as u64, i.height as u64, i.commands as u64],
+                    Err(e) => vec![e.code() as u64],
+                };
+                have == f[2]
+            }
+            _ => {
+                let (w, h, cap, m) = (f[1][0] as u32, f[1][1] as u32, f[1][2] as u32, f[1][3] as usize);
+                let mut have = vec![];
+                let mut words = vec![];
+                match fahrdraw::Buffer::new(w, h, cap) {
+                    Err(e) => have.push(e.code() as u64),
+                    Ok(mut b) => {
+                        have.push(0);
+                        for a in &f[2..2 + m] {
+                            let u = |k: usize| a[k] as u32;
+                            have.push(code(match a[0] {
+                                1 => b.clear(u(1)),
+                                2 => b.rect(u(1), u(2), u(3), u(4), u(5)),
+                                3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
+                                _ => b.blend(u(1)),
+                            }));
+                        }
+                        words = b.words().unwrap();
+                    }
+                }
+                have == f[2 + m] && words == counted(&f[3 + m])
+            }
+        };
+        tests += 1;
+        if !good {
+            bad += 1;
+            if bad <= 5 {
+                eprintln!("WRONG: {}", &line[..line.len().min(160)]);
+            }
+        }
+    }
+    println!("{tests} vectors through the Rust binding, {bad} wrong");
+    assert_eq!(bad, 0);
+}
+
+#[test]
+fn errors_name_their_reason() {
+    let e = fahrdraw::Buffer::new(0, 1, 100).err().unwrap();
+    assert_eq!(e.code(), 2);
+    assert_eq!(e.reason(), "size");
+    assert_eq!(fahrdraw::init(1 << 20).err(), Some(fahrdraw::Error(10)));
+}

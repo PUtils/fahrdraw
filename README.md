@@ -4,11 +4,11 @@ A rendering library for [FahrGPU](https://github.com/PUtils/nanoFahr/blob/main/d
 nanoFahr: draw commands in, a display buffer of pixels out, the same image on every GPU and on FahrGPU's interpreter on the CPU. The
 core is proved, and it is called from many languages through one flat C ABI, as [Dragoman](https://github.com/Pr1nted/dragoman) is.
 
-**Status: milestones 1 and 2 of [the plan](docs/design.md), and 3 but for the other bindings.** The raster kernel draws clear,
-rectangles, triangles and blending, and is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition.
-The library around it is built: the encoder and the checker in Pancake, compiled by CakeML, under a flat C ABI, with a Python
-binding. The checker is proved to accept exactly the buffers the specification decodes, and the encoder to write only such buffers;
-the other bindings are still to come.
+**Status: milestones 1 to 3 of [the plan](docs/design.md).** The raster kernel draws clear, rectangles, triangles and blending, and
+is proved in HOL4 to draw exactly what the specification says, under FahrGPU's definition. The library around it is built: the
+encoder and the checker in Pancake, compiled by CakeML, under a flat C ABI, with bindings for C++, Python, Rust, JavaScript, the JVM
+and Zig. The checker is proved to accept exactly the buffers the specification decodes, the encoder to write only such buffers, and
+the entry points C calls to do just that.
 
 <img src="docs/demo.png" alt="The demo scene, drawn by the kernel on FahrGPU's interpreter" width="384">
 
@@ -54,7 +54,8 @@ size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words
 | [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version |
 | [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
 | [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
-| [`bindings/python`](bindings/python/fahrdraw/__init__.py) | `import fahrdraw`: `Buffer`, `check`, `kernel`, `rgba`, over the shared library |
+| [`include/fahrdraw.hpp`](include/fahrdraw.hpp) | The C++ binding, header-only |
+| [`bindings`](bindings/README.md) | Python, Rust, JavaScript, the JVM and Zig, each a thin wrapper over the header |
 
 Every call answers `FD_OK` or why not, the reasons numbered as the checker's, and a refused call changes nothing. `make` builds
 `build/libfahrdraw.a`, and `make build/libfahrdraw.dylib` the shared library the Python binding loads.
@@ -98,8 +99,12 @@ what the C side keeps: the buffer does not overlap the control block, its words 
 a buffer that decodes to commands `cs` gives one that decodes to `cs` and that command. So every buffer the encoder writes passes the
 checker, with the commands it was given.
 
-Not proved: the few lines of C that lay the buffers out and call the core, the entry points' one store of the answer, and the link
-from Pancake's semantics to the compiled object, which is CakeML's compiler theorem and is not connected here.
+**`fd_pk_check_correct`**, **`fd_pk_begin_correct`**, **`fd_pk_emit_correct`** ([`hol/fdEntryScript.sml`](hol/fdEntryScript.sml)): the
+export funs C calls each run their core function and store its answer in the control block, and change nothing else.
+
+Not proved: the few lines of C that lay the buffers out and call the entry points, and the link from Pancake's semantics to the
+compiled object. CakeML's compiler theorem for Pancake (`pan_to_target_compile_semantics`) is about a whole program run from `main`;
+it says nothing about an `export fun` called from C after `main` has returned, which is how this library is used.
 
 ## Tested
 
@@ -117,6 +122,9 @@ from Pancake's semantics to the compiled object, which is CakeML's compiler theo
 - **The library's core against the reference:** [`tests/test_core.py`](tests/test_core.py) runs `fd_check` on random command
   buffers and mutations of them (words cut, added, flipped or out of range) and the encoder on random command sequences (sizes,
   room and arguments at and past their limits): 46,000 of each over three seeds, every answer and every word the Python reference's.
+- **Every binding against the library:** `make test-bindings` has C++, Rust, JavaScript, the JVM and Zig replay shared vectors from
+  the Python reference (the kernel's words, 400 checks, 400 encodings), every answer and every word the reference's. Each test fails
+  on vectors with one word altered. The Zig one runs only where `zig` is on the PATH.
 - **The Python binding, end to end:** [`tests/test_binding.py`](tests/test_binding.py) writes random scenes through it, checks them
   with the library, and renders them with the library's kernel words on FahrGPU's interpreter: 500 scenes, each image the reference's.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,

@@ -1,0 +1,19 @@
+{
+  "name": "fahrdraw",
+  "version": "0.1.0",
+  "description": "An exact rendering library for FahrGPU: draw commands in, the same pixels everywhere",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/PUtils/fahrdraw",
+  "dependencies": {
+    "koffi": "^3.3.2"
+  },
+  "files": ["index.js", "index.d.ts", "native/"],
+  "engines": {
+    "node": ">=18"
+  }
+}

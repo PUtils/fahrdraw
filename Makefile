@@ -18,7 +18,7 @@ build/libfahrdraw.a: build/fd_pk.S src/fahrdraw.c src/fd_kernel.c include/fahrdr
 	ar rcs $@ build/fd_pk.o build/fahrdraw.o build/fd_kernel.o
 
 build/libfahrdraw.dylib: build/fd_pk.S src/fahrdraw.c src/fd_kernel.c include/fahrdraw.h
-	cc -O2 -std=c11 -Iinclude -shared -o $@ build/fd_pk.S src/fahrdraw.c src/fd_kernel.c
+	cc -O2 -std=c11 -Iinclude -shared -Wl,-install_name,@rpath/libfahrdraw.dylib -o $@ build/fd_pk.S src/fahrdraw.c src/fd_kernel.c
 
 build/fdcore_test: tests/fdcore_test.c build/libfahrdraw.a
 	cc -O2 -std=c11 -Wall -Iinclude -o $@ tests/fdcore_test.c build/libfahrdraw.a
@@ -29,7 +29,24 @@ build/fdinterp: $(NF)/test/harness_load.pnk $(NF)/gpu.pnk $(NF)/gpuops.pnk $(NF)
 	"$(CAKE)/cake" --pancake --target=$(TARGET) < build/fdinterp.pnk > build/fdinterp.S
 	cc -O2 -o $@ build/fdinterp.S $(NF)/test/harness_ffi.c "$(CAKE)/basis_ffi.c"
 
-test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib
+# The shared vectors every binding replays, written from the Python reference.
+build/vectors.txt: tests/make_vectors.py tests/test_core.py tests/test_raster.py tools/fdtools/commands.py tools/fdtools/kernel.py
+	mkdir -p build
+	python3 tests/make_vectors.py $@
+
+# Each binding against the built library, on the vectors. The JavaScript one needs koffi: `npm install` in bindings/js, or NODE_PATH
+# naming a node_modules that has it. The Zig one runs when zig is on the PATH.
+test-bindings: build/vectors.txt build/libfahrdraw.a build/libfahrdraw.dylib
+	c++ -std=c++17 -O2 -Wall -Wextra -Iinclude -o build/cpp_test bindings/cpp/test.cpp build/libfahrdraw.a
+	build/cpp_test build/vectors.txt
+	cd bindings/rust && FAHRDRAW_LIB_DIR=$(CURDIR)/build cargo test --offline -q
+	cd bindings/js && FAHRDRAW_LIB=$(CURDIR)/build/libfahrdraw.dylib node --test test.js
+	rm -rf build/jvm && javac -d build/jvm bindings/jvm/src/main/java/fahrdraw/Fahrdraw.java bindings/jvm/src/test/java/VectorsTest.java
+	java --enable-native-access=ALL-UNNAMED -Dfahrdraw.lib=build/libfahrdraw.dylib -cp build/jvm VectorsTest build/vectors.txt
+	if command -v zig >/dev/null; then cd bindings/zig && zig test src/test.zig -I../../include -L../../build -lfahrdraw -lc; \
+	else echo "zig not on the PATH: the Zig binding is not tested"; fi
+
+test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib test-bindings
 	tools/fahrdraw kernel --words build/check.fgk && cmp build/check.fgk kernel/raster.fgk   # the shipped words are the generator's
 	tools/fahrdraw kernel --hol-words build/fdWordsScript.sml && cmp build/fdWordsScript.sml hol/fdWordsScript.sml
 	tools/fahrdraw kernel --c build/fd_kernel.c && cmp build/fd_kernel.c src/fd_kernel.c
@@ -41,4 +58,4 @@ test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib
 clean:
 	rm -rf build
 
-.PHONY: all test clean
+.PHONY: all test test-bindings clean
