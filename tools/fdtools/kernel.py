@@ -106,6 +106,36 @@ def raster(named=False):
     return body
 
 
+BINS = ('Buf', 2)
+
+
+def tiled(named=False):
+    """The tiled kernel: one thread per pixel, as raster, but it runs only the commands its tile's list names (fdtools.bins), in a
+    loop bounded by the dispatch's one bound, the longest list. Buffer 0 the commands, 1 the image, 2 the bins. Its step is raster's,
+    the same statement, so what is proved of one command holds of both."""
+    _, parts, regs = raster(named=True)
+    R = Regs()
+    R.n = dict(regs)
+    def set_(name, e): return ('Set', R.num(name), e)
+    def load(name, buf, e): return ('Load', R.num(name), buf, e)
+    body = seq(set_('t', ('GlobalId',)),
+               load('w', CMDS, c(3)), load('h', CMDS, c(4)),
+               iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
+                   set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
+                   set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
+                   load('p', IMAGE, R['t']),
+                   set_('mode', c(0)),
+                   load('ts', BINS, c(0)), load('tw', BINS, c(1)),
+                   set_('tile', b(ADD, b(MUL, b(UDIV, R['py'], R['ts']), R['tw']), b(UDIV, R['px'], R['ts']))),
+                   load('lo', BINS, b(ADD, R['tile'], c(4))), load('hi', BINS, b(ADD, R['tile'], c(5))),
+                   ('Loop', R.num('i'), 0,
+                    iff(b(ULT, b(ADD, R['lo'], R['i']), R['hi']),
+                        seq(load('pc', BINS, b(ADD, R['lo'], R['i'])), parts['step']))),
+                   ('Store', IMAGE, R['t'], R['p']))))
+    if named: return body, parts, dict(R.n)
+    return body
+
+
 # ---- The loader's words ----
 
 ETAG = {'Const': 0, 'Reg': 1, 'GlobalId': 2, 'LocalId': 3, 'GroupId': 4, 'GroupSize': 5, 'NumGroups': 6, 'Un': 7, 'Bin': 8}

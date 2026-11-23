@@ -17,24 +17,28 @@ VM = os.path.join(ROOT, 'build', 'fdinterp')
 GS = 64
 
 
-def layout(words, img, body=None):
-    """One harness line for a dispatch of the raster kernel: the command buffer, then the image."""
+def layout(words, img, body=None, extra=None, bound=None):
+    """One harness line for a dispatch of the raster kernel: the command buffer, then the image, then any extra buffers; the one
+    bound the command count unless given."""
     body = body or kernel.raster()
     w, h, cmds = check(words)
+    bufs = [list(words), list(img)] + [list(x) for x in (extra or [])]
     kw = kernel.words(body)
     nr = max(regs_of(body, set()) | {-1}) + 1
     ng = (w * h + GS - 1) // GS
     cap = 8 + scells(body)
     asz = GS * nr + GS * sdepth(body) * 5 + GS
-    cells, where = cells_of(kw, cap, asz, [list(words), list(img)], [0, 1], [len(cmds)], ng, GS)
+    cells, where = cells_of(kw, cap, asz, bufs, list(range(len(bufs))), [len(cmds) if bound is None else bound], ng, GS)
     return line_of(cells), where
 
 
 def run(jobs, body=None):
-    """jobs: (words, image) pairs. The images the interpreter leaves, in order; None for a dispatch the loader or prep refused."""
+    """jobs: (words, image) pairs, or (words, image, extra buffers, bound). The images the interpreter leaves, in order; None for a
+    dispatch the loader or prep refused."""
     lines, wheres = [], []
-    for words, img in jobs:
-        line, where = layout(words, img, body)
+    for job in jobs:
+        words, img = job[0], job[1]
+        line, where = layout(words, img, body, *job[2:])
         lines.append(line)
         wheres.append((where[1], len(img)))
     out = subprocess.run([VM], input='\n'.join(lines) + '\n', capture_output=True, text=True, timeout=3600)
