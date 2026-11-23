@@ -109,7 +109,8 @@ tiled kernel on them draws `draw`. `tiled_words_load`: the shipped words of [`ke
 kernel. **`bins_correct`** and **`fd_pk_bins_correct`** ([`hol/fdBinCoreScript.sml`](hol/fdBinCoreScript.sml)): the Pancake
 binner in [`core/bins.pnk`](core/bins.pnk), on a buffer the checker passes, answers 11 for a tile size outside 1 to 2048, 9 when
 the bins do not fit the room given, and otherwise 0, having written exactly the words of `bins` and the count and the longest list,
-and nothing else; its entry point stores that answer. When it answers 9 nothing is said of the memory it leaves.
+and nothing else; its entry point stores that answer. Whatever the answer, it writes no memory but the bins' room and the
+control block's answer cells.
 
 Not proved: the few lines of C that lay the buffers out and call the entry points, and the link from Pancake's semantics to the
 compiled object. CakeML's compiler theorem for Pancake (`pan_to_target_compile_semantics`) is about a whole program run from `main`;

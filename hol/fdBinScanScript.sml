@@ -135,7 +135,8 @@ val scan_loop = prove(``!rest t pc i cur.
       M' = wrs o' cur (sel lx (lx + ts) ly (ly + ts) pc rest) t.memory /\
       FLOOKUP lc «cur» = SOME (ValWord (n2w (cur + LENGTH (sel lx (lx + ts) ly (ly + ts) pc rest)))) /\
       !x. x <> «cur» /\ x <> «pc» /\ x <> «i» ==> FLOOKUP lc x = FLOOKUP t.locals x
-    else evaluate (^scan_tm, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>)``,
+    else evaluate (^scan_tm, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
+      !x. (!q. q < room ==> x <> cell o' q) ==> M' x = t.memory x``,
   Induct >-
   (rpt strip_tac >> simp[sel_def, offs_def, wrs_def] >> qexists_tac `t.clock` >> qexists_tac `t.locals` >>
   simp[Once panSemTheory.evaluate_def] >> fs (pss @ [lo64]) >> simp[panSemTheory.state_component_equality]) >>
@@ -154,15 +155,16 @@ val scan_loop = prove(``!rest t pc i cur.
     first_x_assum (qspecl_then [`T1`, `pc + LENGTH (enc h)`, `i + 1`, `cur + 1`] mp_tac) >>
     impl_tac >- (simp[Abbr `T1`] >> fs[wcells_def, combinTheory.APPLY_UPDATE_THM] >> rpt strip_tac >> fs[] >> TRY decide_tac >> metis_tac[cell_def]) >>
     strip_tac >> qexistsl_tac [`ck'`, `lc'`, `M'`] >> qunabbrev_tac `T1` >>
-    fs[sel_cons, wrs_def, ADD1, panSemTheory.state_component_equality] >> rw[] >> fs[] >> decide_tac), (qexistsl_tac [`ck`, `t.memory`] >> fs[sel_cons, panSemTheory.state_component_equality]), (qmatch_goalsub_abbrev_tac `evaluate (While _ _, T1)` >>
+    fs[sel_cons, wrs_def, ADD1, panSemTheory.state_component_equality] >> rw[] >> fs[combinTheory.APPLY_UPDATE_THM] >> TRY decide_tac >> rw[] >> fs[]), (qexistsl_tac [`ck`, `t.memory`] >> fs[sel_cons, panSemTheory.state_component_equality]), (qmatch_goalsub_abbrev_tac `evaluate (While _ _, T1)` >>
     first_x_assum (qspecl_then [`T1`, `pc + LENGTH (enc h)`, `i + 1`, `cur`] mp_tac) >>
     impl_tac >- (simp[Abbr `T1`] >> fs[wcells_def] >> rpt strip_tac >> fs[] >> TRY decide_tac >> metis_tac[cell_def]) >>
     strip_tac >> qexistsl_tac [`ck'`, `lc'`, `M'`] >> qunabbrev_tac `T1` >>
-    fs[sel_cons, wrs_def, ADD1, panSemTheory.state_component_equality] >> rw[] >> fs[] >> decide_tac), (qmatch_goalsub_abbrev_tac `evaluate (While _ _, T1)` >>
+    fs[sel_cons, wrs_def, ADD1, panSemTheory.state_component_equality] >> rw[] >> fs[combinTheory.APPLY_UPDATE_THM] >> TRY decide_tac >> rw[] >> fs[]), (qmatch_goalsub_abbrev_tac `evaluate (While _ _, T1)` >>
     first_x_assum (qspecl_then [`T1`, `pc + LENGTH (enc h)`, `i + 1`, `cur`] mp_tac) >>
     impl_tac >- (simp[Abbr `T1`] >> fs[wcells_def] >> rpt strip_tac >> fs[] >> TRY decide_tac >> metis_tac[cell_def]) >>
     strip_tac >> qexistsl_tac [`ck'`, `lc'`, `M'`] >> qunabbrev_tac `T1` >>
-    fs[sel_cons, wrs_def, ADD1, panSemTheory.state_component_equality] >> rw[] >> fs[] >> decide_tac)]));
+    fs[sel_cons, wrs_def, ADD1, panSemTheory.state_component_equality] >> rw[] >> fs[combinTheory.APPLY_UPDATE_THM] >> TRY decide_tac >> rw[] >> fs[])]));
+
 
 Theorem cell_shl = cell_shl;
 Theorem cell_inj = cell_inj;

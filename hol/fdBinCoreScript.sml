@@ -1,6 +1,7 @@
 (* fahrdraw's binner, whole: core/bins.pnk's bins, run on a buffer emit wrote, writes the bins of the buffer for tiles ts pixels
    a side, exactly the words binsn (fdBins's bins, as numbers), and answers 0, or 9 when they do not fit in room cells, or 11 for a
-   tile size not 1 to 2048 (bins_correct); fd_pk_bins, the entry point, stores that answer at k+40 (fd_pk_bins_correct). Built up
+   tile size not 1 to 2048 (bins_correct); fd_pk_bins, the entry point, stores that answer at k+40 (fd_pk_bins_correct). Whatever it answers, it writes no memory but
+   the bins' room cells and the control block's answer cells. Built up
    from the tile scan (fdBinScan): a tile (col_iter), a row of tiles (col_loop), one row (row_iter), all rows (row_loop), and the
    tiles across and down (ceil_loop). *)
 Theory fdBinCore
@@ -52,7 +53,8 @@ val col_iter = prove(``core_in t.code /\ bins_in t.code /\ wcells t b wl /\ cmds
       FLOOKUP lc «t» = SOME (ValWord (n2w (tt + 1))) /\ FLOOKUP lc «lx» = SOME (ValWord (n2w (lx + ts))) /\
       FLOOKUP lc «longest» = SOME (ValWord (n2w (MAX lg (LENGTH (sel lx (lx + ts) ly (ly + ts) 5 cs))))) /\
       !x. x <> «cur» /\ x <> «t» /\ x <> «lx» /\ x <> «longest» ==> FLOOKUP lc x = FLOOKUP t.locals x
-    else evaluate (^col_body, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>)``,
+    else evaluate (^col_body, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
+      !x. (!q. q < room ==> x <> cell o' q) ==> M' x = t.memory x``,
   (strip_tac >> `tt + 4 < room /\ cell o' (tt + 4) IN t.memaddrs` by fs[] >>
   rpt (CHANGED_TAC (fs (pss2 @ [lo64, ls64, cell_shl, wordsTheory.word_add_n2w, mem_store_def, mem_stores_def, flatten_def])))) >>> HEADGOAL
   (qmatch_goalsub_abbrev_tac `evaluate (While _ _, T2)` >>
@@ -62,7 +64,7 @@ val col_iter = prove(``core_in t.code /\ bins_in t.code /\ wcells t b wl /\ cmds
   strip_tac >> Cases_on `cur + LENGTH (sel lx (lx + ts) ly (ly + ts) 5 cs) <= room` >> fs[] >>
   qunabbrev_tac `T2` >> fs[] >>
   rpt (CHANGED_TAC (fs (pss2 @ [lo64, ls64, neg_sub, wordsTheory.word_add_n2w, FLOOKUP_UPDATE, DOMSUB_FLOOKUP_THM])) ORELSE IF_CASES_TAC) >>
-  simp[panSemTheory.state_component_equality, FLOOKUP_UPDATE, DOMSUB_FLOOKUP_THM] >> rw[] >> fs[MAX_DEF] >> TRY decide_tac));
+  simp[panSemTheory.state_component_equality, FLOOKUP_UPDATE, DOMSUB_FLOOKUP_THM] >> rw[] >> fs[MAX_DEF, combinTheory.APPLY_UPDATE_THM] >> TRY decide_tac >> rw[] >> fs[]));
 val el_flat = prove(``!ls t j. t < LENGTH ls /\ j < LENGTH (EL t ls) ==> EL (SUM (MAP LENGTH (TAKE t ls)) + j) (FLAT ls) = EL j (EL t ls)``,
   Induct >> simp[] >> rpt gen_tac >> Cases_on `t` >> simp[EL_APPEND1] >> strip_tac >>
   `LENGTH h + SUM (MAP LENGTH (TAKE n ls)) + j = (SUM (MAP LENGTH (TAKE n ls)) + j) + LENGTH h` by decide_tac >>
@@ -179,7 +181,8 @@ val col_goal = ``!r t tx.
       FLOOKUP lc «t» = SOME (ValWord (n2w (ty * tw + tw))) /\
       FLOOKUP lc «longest» = SOME (ValWord (n2w (lgk ts w h cs (ty * tw + tw)))) /\
       !x. x <> «cur» /\ x <> «t» /\ x <> «lx» /\ x <> «longest» ==> FLOOKUP lc x = FLOOKUP t.locals x
-    else evaluate (^col_tm, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>)``;
+    else evaluate (^col_tm, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
+      !x. (!q. q < room ==> x <> cell o' q) ==> M' x = t.memory x``;
 val hold_def = Define `hold (x : bool) = x`;
 val col_loop = prove(``^col_goal``,
   (Induct) >>> HEADGOAL
@@ -223,6 +226,9 @@ val col_loop = prove(``^col_goal``,
   (qpat_assum `EL k _ = tlist _ _ _ _` (fn th => rewrite_tac [GSYM th]) >> irule binv_step) >>> HEADGOAL
   (`SUM (MAP LENGTH (TAKE (k + 1) (blists ts w h cs))) = SUM (MAP LENGTH (TAKE k (blists ts w h cs))) + LENGTH (EL k (blists ts w h cs))` by (irule sum_take_suc >> fs[]) >> `5 + tw * th + SUM (MAP LENGTH (TAKE (k + 1) (blists ts w h cs))) <= room` by (pop_assum SUBST1_TAC >> qpat_x_assum `curk _ _ _ _ k + _ <= room` mp_tac >> qpat_assum `curk _ _ _ _ k = _` SUBST1_TAC >> decide_tac)) >>> HEADGOAL
   (rpt conj_tac >> TRY (first_assum ACCEPT_TAC) >> fs[]) >>> HEADGOAL
+  (`!y. (!q. q < room ==> y <> cell o' q) ==> M' y = t.memory y` by (rpt strip_tac >>
+  qpat_assum `binv _ _ _ _ _ M' _` (mp_tac o REWRITE_RULE [binv_def]) >> qpat_assum `binv _ _ _ _ _ t.memory _` (mp_tac o REWRITE_RULE [binv_def]) >>
+  rpt strip_tac >> qpat_x_assum `!x. _ ==> M' x = M0 x` (qspec_then `y` mp_tac) >> qpat_x_assum `!x. _ ==> t.memory x = M0 x` (qspec_then `y` mp_tac) >> fs[])) >>> HEADGOAL
   (mp_tac (Q.INST [`N` |-> `tw * th`, `ls` |-> `blists ts w h cs`, `k'` |-> `k + 1`, `M` |-> `M'`, `l` |-> `lc`, `c` |-> `ck`] wcells_binv) >> impl_tac >- (rpt conj_tac >> first_assum ACCEPT_TAC) >> strip_tac) >>> HEADGOAL
   (`ty * tw + (tx + 1) = k + 1` by simp[Abbr `k`]) >>> HEADGOAL
   (`(tx + 1) * ts = tx * ts + ts` by simp[RIGHT_ADD_DISTRIB]) >>> HEADGOAL
@@ -239,10 +245,10 @@ val col_loop = prove(``^col_goal``,
   (strip_tac) >>> HEADGOAL
   (qpat_x_assum `if _ then _ else _` mp_tac) >>> HEADGOAL
   (qpat_assum `~(curk _ _ _ _ (tw + tw * ty) <= room)` (fn th => simp[th, Abbr `T1`])) >>> HEADGOAL
-  (strip_tac >> simp[] >> qexistsl_tac [`ck'`, `M''`] >> simp[]) >>> HEADGOAL
+  (strip_tac >> simp[] >> qexistsl_tac [`ck'`, `M''`] >> simp[] >> rpt strip_tac >> fs[] >> qpat_x_assum `!y. _ ==> M' y = t.memory y` (qspec_then `x` mp_tac) >> qpat_assum `M' = _` SUBST1_TAC >> simp[panSemTheory.dec_clock_def] >> fs[panSemTheory.dec_clock_def]) >>> HEADGOAL
   (`curk ts w h cs (k + 1) <= curk ts w h cs (tw + tw * ty)` by (irule curk_mono >> fs[Abbr `k`])) >>> HEADGOAL
   (`~(curk ts w h cs (tw + tw * ty) <= room)` by decide_tac) >>> HEADGOAL
-  (qexistsl_tac [`ck`, `FEMPTY`, `M'`] >> qpat_assum `~(curk _ _ _ _ (tw + tw * ty) <= room)` (fn th => rewrite_tac [th]) >> qpat_assum `evaluate _ = (SOME _, _)` (fn th => rewrite_tac [th]) >> simp[panSemTheory.dec_clock_def, panSemTheory.state_component_equality]));
+  (qexistsl_tac [`ck`, `FEMPTY`, `M'`] >> qpat_assum `~(curk _ _ _ _ (tw + tw * ty) <= room)` (fn th => rewrite_tac [th]) >> qpat_assum `evaluate _ = (SOME _, _)` (fn th => rewrite_tac [th]) >> simp[panSemTheory.dec_clock_def, panSemTheory.state_component_equality] >> fs[panSemTheory.dec_clock_def]));
 val wcells_locals = prove(``wcells (t with locals := l) b wl <=> wcells t b wl``, simp[wcells_def]);
 val row_body = rand row_tm;
 val row_goal = ``core_in t.code /\ bins_in t.code /\ wcells t b wl /\ cmds_at wl 5 cs /\ LENGTH cs = cnt /\ cnt < 4294967296 /\
@@ -270,7 +276,8 @@ val row_goal = ``core_in t.code /\ bins_in t.code /\ wcells t b wl /\ cmds_at wl
       FLOOKUP lc «ly» = SOME (ValWord (n2w (ty * ts + ts))) /\
       FLOOKUP lc «longest» = SOME (ValWord (n2w (lgk ts w h cs (ty * tw + tw)))) /\
       !x. x <> «cur» /\ x <> «t» /\ x <> «ly» /\ x <> «longest» ==> FLOOKUP lc x = FLOOKUP t.locals x
-    else evaluate (^row_body, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>)``;
+    else evaluate (^row_body, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
+      !x. (!q. q < room ==> x <> cell o' q) ==> M' x = t.memory x``;
 val row_iter = prove(``^row_goal``,
   (strip_tac >> simp[Once panSemTheory.evaluate_def] >> simp (pss2 @ [FLOOKUP_UPDATE]) >> qmatch_goalsub_abbrev_tac `evaluate (While _ _, T2)`) >>> HEADGOAL
   (mp_tac (Q.SPECL [`tw`, `T2`, `0`] col_loop) >> impl_tac) >>> HEADGOAL
@@ -280,7 +287,7 @@ val row_iter = prove(``^row_goal``,
   qexistsl_tac [`ck`, `(lc |+ («ly», ValWord (n2w (ty * ts + ts)))) \\ «lx»`, `M'`] >>
   simp (pss2 @ [FLOOKUP_UPDATE, wordsTheory.word_add_n2w, panSemTheory.state_component_equality, DOMSUB_FLOOKUP_THM, panSemTheory.shape_of_def])) >>> HEADGOAL
   (rw[] >> fs[]) >>> HEADGOAL
-  (qexistsl_tac [`ck`, `M'`] >> simp[Abbr `T2`, panSemTheory.state_component_equality]));
+  (qexistsl_tac [`ck`, `M'`] >> simp[Abbr `T2`, panSemTheory.state_component_equality] >> fs[Abbr `T2`]));
 val row_lgoal = ``!r t ty.
   core_in t.code /\ bins_in t.code /\ wcells t b wl /\ cmds_at wl 5 cs /\ LENGTH cs = cnt /\ cnt < 4294967296 /\
   LENGTH wl < 4294967296 /\ room < 2 ** 58 /\ 0 < ts /\ ts <= 2048 /\ w <= 2048 /\ h <= 2048 /\
@@ -306,7 +313,8 @@ val row_lgoal = ``!r t ty.
       FLOOKUP lc «t» = SOME (ValWord (n2w (th * tw))) /\
       FLOOKUP lc «longest» = SOME (ValWord (n2w (lgk ts w h cs (th * tw)))) /\
       !x. x <> «cur» /\ x <> «t» /\ x <> «ly» /\ x <> «longest» ==> FLOOKUP lc x = FLOOKUP t.locals x
-    else evaluate (^row_tm, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>)``;
+    else evaluate (^row_tm, t) = (SOME (Return (ValWord 9w)), t with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
+      !x. (!q. q < room ==> x <> cell o' q) ==> M' x = t.memory x``;
 val row_loop = prove(``^row_lgoal``,
   (Induct) >>> HEADGOAL
   (rpt strip_tac >> `ty = th` by decide_tac >> qpat_x_assum `ty = th` SUBST_ALL_TAC >>
@@ -335,14 +343,17 @@ val row_loop = prove(``^row_lgoal``,
   (qpat_x_assum `evaluate _ = (NONE, _)` mp_tac >> pop_assum (fn th => rewrite_tac [th]) >> strip_tac) >>> HEADGOAL
   (pop_assum (fn th => rewrite_tac [th]) >> simp[]) >>> HEADGOAL
   (mp_tac (Q.INST [`N` |-> `tw * th`, `ls` |-> `blists ts w h cs`, `k` |-> `ty * tw`, `k'` |-> `ty * tw + tw`, `M` |-> `M'`, `l` |-> `lc`, `c` |-> `ck`] wcells_binv) >> impl_tac >- (rpt conj_tac >> first_assum ACCEPT_TAC) >> strip_tac) >>> HEADGOAL
+  (`!y. (!q. q < room ==> y <> cell o' q) ==> M' y = t.memory y` by (rpt strip_tac >>
+  qpat_assum `binv _ _ _ _ _ M' _` (mp_tac o REWRITE_RULE [binv_def]) >> qpat_assum `binv _ _ _ _ _ t.memory _` (mp_tac o REWRITE_RULE [binv_def]) >>
+  rpt strip_tac >> qpat_x_assum `!x. _ ==> M' x = M0 x` (qspec_then `y` mp_tac) >> qpat_x_assum `!x. _ ==> t.memory x = M0 x` (qspec_then `y` mp_tac) >> fs[])) >>> HEADGOAL
   (`(ty + 1) * tw = ty * tw + tw /\ (ty + 1) * ts = ty * ts + ts` by simp[RIGHT_ADD_DISTRIB] >> `r + (ty + 1) = th` by decide_tac) >>> HEADGOAL
   (qpat_x_assum `hold _` (mp_tac o Q.SPECL [`T1`, `ty + 1`] o REWRITE_RULE [hold_def]) >> impl_tac) >>> HEADGOAL
   (simp_tac (srw_ss()) [Abbr `T1`] >> rpt conj_tac >> TRY (first_assum ACCEPT_TAC) >> TRY (qpat_assum `(ty + 1) * tw = _` (fn th => rewrite_tac [th])) >> TRY (qpat_assum `(ty + 1) * ts = _` (fn th => rewrite_tac [th])) >> TRY (first_assum ACCEPT_TAC) >> fs[panSemTheory.dec_clock_def, MULT_CLAUSES]) >>> HEADGOAL
   (Cases_on `curk ts w h cs (th * tw) <= room` >> first_assum (fn th => rewrite_tac [th]) >> strip_tac) >>> HEADGOAL
   (qexistsl_tac [`ck'`, `lc'`, `M''`] >> `T1 with <|locals := lc'; clock := ck'; memory := M''|> = t with <|locals := lc'; memory := M''; clock := ck'|>` by simp[Abbr `T1`, panSemTheory.state_component_equality] >> `T1.clock = ck /\ T1.locals = lc` by simp[Abbr `T1`] >> RULE_ASSUM_TAC (REWRITE_RULE [ASSUME ``T1 with <|locals := lc'; clock := ck'; memory := M''|> = t with <|locals := lc'; memory := M''; clock := ck'|>``, ASSUME ``T1.clock = ck /\ T1.locals = lc``])) >>> HEADGOAL
   (rpt conj_tac >> TRY (first_assum ACCEPT_TAC) >> TRY (fs[panSemTheory.dec_clock_def] >> NO_TAC) >> fs[panSemTheory.dec_clock_def, MULT_CLAUSES, LEFT_ADD_DISTRIB, RIGHT_ADD_DISTRIB] >> decide_tac) >>> HEADGOAL
-  (qexistsl_tac [`ck'`, `M''`] >> `T1 with <|locals := FEMPTY; clock := ck'; memory := M''|> = t with <|locals := FEMPTY; memory := M''; clock := ck'|>` by simp[Abbr `T1`, panSemTheory.state_component_equality] >> fs[]) >>> HEADGOAL
-  (`~(curk ts w h cs (th * tw) <= room)` by decide_tac >> qexistsl_tac [`ck`, `FEMPTY`, `M'`] >> qpat_assum `~(curk _ _ _ _ (th * tw) <= room)` (fn th => rewrite_tac [th]) >> qpat_assum `evaluate _ = (SOME _, _)` (fn th => rewrite_tac [th]) >> simp[panSemTheory.dec_clock_def, panSemTheory.state_component_equality]));
+  (qexistsl_tac [`ck'`, `M''`] >> `T1 with <|locals := FEMPTY; clock := ck'; memory := M''|> = t with <|locals := FEMPTY; memory := M''; clock := ck'|>` by simp[Abbr `T1`, panSemTheory.state_component_equality] >> fs[] >> rpt strip_tac >> fs[Abbr `T1`]) >>> HEADGOAL
+  (`~(curk ts w h cs (th * tw) <= room)` by decide_tac >> qexistsl_tac [`ck`, `FEMPTY`, `M'`] >> qpat_assum `~(curk _ _ _ _ (th * tw) <= room)` (fn th => rewrite_tac [th]) >> qpat_assum `evaluate _ = (SOME _, _)` (fn th => rewrite_tac [th]) >> simp[panSemTheory.dec_clock_def, panSemTheory.state_component_equality] >> fs[panSemTheory.dec_clock_def]));
 val ceil_tm = ``(While (Cmp Lower (Var Local «acc») (Var Local bv))
    (Seq (Seq (Annot «location» l1) (Assign Local «acc» (Op Add [Var Local «acc»; Var Local «ts»])))
         (Seq (Annot «location» l2) (Assign Local cv (Op Add [Var Local cv; Const 1w]))))) : 64 panLang$prog``;
@@ -418,8 +429,8 @@ val bgoal = ``core_in s.code /\ bins_in s.code /\ s.locals = FEMPTY |+ («k», V
   (!q. q < room ==> cell o' q <> k + 48w /\ cell o' q <> k + 56w) /\
   (0 < ts /\ ts <= 2048 ==> ntiles ts w + ntiles ts h + ((8 * LENGTH cs + 5) * ntiles ts w + 1) * ntiles ts h < s.clock) ==>
   ?s'. evaluate (^bins_body, s) = (SOME (Return (ValWord (n2w (bres ts room w h cs)))), s') /\
+     (!x. (!q. q < room ==> x <> cell o' q) /\ x <> k + 48w /\ x <> k + 56w ==> s'.memory x = s.memory x) /\
      (bres ts room w h cs = 0 ==>
-        (!x. (!q. q < room ==> x <> cell o' q) /\ x <> k + 48w /\ x <> k + 56w ==> s'.memory x = s.memory x) /\
         (!q. q < LENGTH (binsn ts w h cs) ==> s'.memory (cell o' q) = Word (n2w (EL q (binsn ts w h cs)))) /\
         s'.memory (k + 48w) = Word (n2w (LENGTH (binsn ts w h cs))) /\
         s'.memory (k + 56w) = Word (n2w (MAX_LIST (MAP LENGTH (blists ts w h cs)))))``;
@@ -512,7 +523,9 @@ val bins_correct = prove(``^bgoal``,
   (simp[combinTheory.APPLY_UPDATE_THM]) >>> HEADGOAL
   (simp[combinTheory.APPLY_UPDATE_THM]) >>> HEADGOAL
   (`bres ts room w h cs = 9` by fs[bres_def] >> pop_assum (fn th => rewrite_tac [th]) >> strip_tac >>
-  qpat_x_assum `evaluate (While _ _, _) = _` (fn th => rewrite_tac [th]) >> simp[]));
+  qpat_x_assum `evaluate (While _ _, _) = _` (fn th => rewrite_tac [th]) >> simp[] >> rpt strip_tac >> res_tac >>
+  qpat_assum `!q. q < room ==> x <> cell o' q` (fn th => map_every (fn tm => assume_tac (SIMP_RULE (srw_ss()) [cell_def] (Q.SPEC tm th))) [`0`, `1`, `2`]) >>
+  fs[Abbr `MH`, combinTheory.APPLY_UPDATE_THM]));
 val wbody = rhs (concl fd_pk_bins_body_def);
 val bins_lk = prove(``bins_in c ==> FLOOKUP c «bins» = SOME ([(«k», One)], bins_body, One)``,
   rw[bins_in_def] >> first_x_assum irule >> simp[bins_code_def]);
@@ -528,8 +541,8 @@ val wgoal = ``core_in s.code /\ bins_in s.code /\ s.locals = FEMPTY |+ («k», V
   (0 < ts /\ ts <= 2048 ==> ntiles ts w + ntiles ts h + ((8 * LENGTH cs + 5) * ntiles ts w + 1) * ntiles ts h < s.clock - 1) ==>
   ?s'. evaluate (^wbody, s) = (SOME (Return (ValWord 0w)), s') /\
      s'.memory (k + 40w) = Word (n2w (bres ts room w h cs)) /\
+     (!x. (!q. q < room ==> x <> cell o' q) /\ x <> k + 40w /\ x <> k + 48w /\ x <> k + 56w ==> s'.memory x = s.memory x) /\
      (bres ts room w h cs = 0 ==>
-        (!x. (!q. q < room ==> x <> cell o' q) /\ x <> k + 40w /\ x <> k + 48w /\ x <> k + 56w ==> s'.memory x = s.memory x) /\
         (!q. q < LENGTH (binsn ts w h cs) ==> s'.memory (cell o' q) = Word (n2w (EL q (binsn ts w h cs)))) /\
         s'.memory (k + 48w) = Word (n2w (LENGTH (binsn ts w h cs))) /\
         s'.memory (k + 56w) = Word (n2w (MAX_LIST (MAP LENGTH (blists ts w h cs)))))``;
