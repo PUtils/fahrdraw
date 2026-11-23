@@ -124,7 +124,7 @@ it says nothing about an `export fun` called from C after `main` has returned, w
   room and arguments at and past their limits): 46,000 of each over three seeds, every answer and every word the Python reference's.
 - **Every binding against the library:** `make test-bindings` has C++, Rust, JavaScript, the JVM and Zig replay shared vectors from
   the Python reference (the kernel's words, 400 checks, 400 encodings), every answer and every word the reference's. Each test fails
-  on vectors with one word altered. The Zig one runs only where `zig` is on the PATH.
+  on vectors with one word altered. The Zig one runs where Zig 0.15 is found.
 - **The Python binding, end to end:** [`tests/test_binding.py`](tests/test_binding.py) writes random scenes through it, checks them
   with the library, and renders them with the library's kernel words on FahrGPU's interpreter: 500 scenes, each image the reference's.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,

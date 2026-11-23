@@ -1,7 +1,9 @@
 //! The binding against the library, on the shared vectors (tests/make_vectors.py, written to build/vectors.txt by `make`): every
 //! answer and every word the reference's. FAHRDRAW_VECTORS names another file.
 //!
-//!     zig test src/test.zig -I../../include -L../../build -lfahrdraw -lc
+//!     zig test src/test.zig -I../../include -L../../build -lfahrdraw -lc -rpath ../../build
+//!
+//! On macOS 26 add -target aarch64-macos.15.0: Zig 0.15's linker cannot read that SDK's libSystem. `make test-bindings` does both.
 const std = @import("std");
 const fd = @import("fahrdraw.zig");
 

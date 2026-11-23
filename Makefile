@@ -34,8 +34,12 @@ build/vectors.txt: tests/make_vectors.py tests/test_core.py tests/test_raster.py
 	mkdir -p build
 	python3 tests/make_vectors.py $@
 
+# Zig 0.15's linker cannot read a macOS 26 SDK's libSystem, so on macOS it links for macOS 15, which runs on 26.
+ZIG ?= zig
+ZIG_MACOS := $(if $(filter Darwin,$(shell uname)),-target $(subst arm64,aarch64,$(shell uname -m))-macos.15.0)
+
 # Each binding against the built library, on the vectors. The JavaScript one needs koffi: `npm install` in bindings/js, or NODE_PATH
-# naming a node_modules that has it. The Zig one runs when zig is on the PATH.
+# naming a node_modules that has it. The Zig one runs when $(ZIG) is found (ZIG=path/to/zig).
 test-bindings: build/vectors.txt build/libfahrdraw.a build/libfahrdraw.dylib
 	c++ -std=c++17 -O2 -Wall -Wextra -Iinclude -o build/cpp_test bindings/cpp/test.cpp build/libfahrdraw.a
 	build/cpp_test build/vectors.txt
@@ -43,8 +47,8 @@ test-bindings: build/vectors.txt build/libfahrdraw.a build/libfahrdraw.dylib
 	cd bindings/js && FAHRDRAW_LIB=$(CURDIR)/build/libfahrdraw.dylib node --test test.js
 	rm -rf build/jvm && javac -d build/jvm bindings/jvm/src/main/java/fahrdraw/Fahrdraw.java bindings/jvm/src/test/java/VectorsTest.java
 	java --enable-native-access=ALL-UNNAMED -Dfahrdraw.lib=build/libfahrdraw.dylib -cp build/jvm VectorsTest build/vectors.txt
-	if command -v zig >/dev/null; then cd bindings/zig && zig test src/test.zig -I../../include -L../../build -lfahrdraw -lc; \
-	else echo "zig not on the PATH: the Zig binding is not tested"; fi
+	if command -v $(ZIG) >/dev/null; then cd bindings/zig && $(ZIG) test src/test.zig -I../../include -L../../build -lfahrdraw -lc \
+	  -rpath $(CURDIR)/build $(ZIG_MACOS); else echo "$(ZIG) not found: the Zig binding is not tested"; fi
 
 test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib test-bindings
 	tools/fahrdraw kernel --words build/check.fgk && cmp build/check.fgk kernel/raster.fgk   # the shipped words are the generator's

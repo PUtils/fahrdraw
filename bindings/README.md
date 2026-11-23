@@ -20,4 +20,5 @@ library's, so a binding cannot accept what the checker refuses.
 and mutated buffers, and encodings with every call's answer and the buffer's words. Each binding replays them through its own API,
 and each must give every answer and every word. Each test was run once on vectors with one word altered, and failed.
 
-The Zig binding is tested only where `zig` is on the PATH.
+The Zig binding is tested where Zig 0.15 is found (`make test-bindings ZIG=path/to/zig`). On macOS it links for macOS 15, because
+Zig 0.15's linker cannot read a macOS 26 SDK's libSystem; the result runs on 26.
