@@ -34,7 +34,7 @@ enum {
     FD_E_TRAILING = 8,     /* words after the last command */
     FD_E_FULL = 9,         /* no room in the buffer */
     FD_E_STATE = 10,       /* fd_init not called, called twice, or out of memory */
-    FD_E_ARG = 11          /* a null pointer or a size that cannot be */
+    FD_E_ARG = 11          /* a null pointer or a size that cannot be, a tile size among them */
 };
 
 #define FD_MAX_SIDE 2048     /* pixels a side */
@@ -71,6 +71,14 @@ int fd_check(const uint32_t *words, size_t n, fd_info *info);
 
 /* The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, one bound, the command count. */
 const uint32_t *fd_kernel(size_t *n);
+
+/* The bins of a buffer for the tiled kernel, tiles tile x tile pixels (1 to FD_MAX_SIDE): how many words in *n and, if out is not
+   null, up to cap of them copied there; the longest tile's list in *longest, if it is not null. */
+int fd_bins(const fd_buf *b, uint32_t tile, uint32_t *out, size_t cap, size_t *n, uint32_t *longest);
+
+/* The tiled kernel's words: buffer 0 the commands, buffer 1 the image, buffer 2 the bins, one bound, the longest list. It draws
+   what the raster kernel draws (hol/fdBinsScript.sml, tiled_draws), each pixel running only its tile's commands. */
+const uint32_t *fd_kernel_tiled(size_t *n);
 
 /* A premultiplied pixel from straight 8-bit channels. */
 uint32_t fd_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a);

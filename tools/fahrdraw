@@ -45,6 +45,7 @@ def main():
     r = sub.add_parser('render'); r.add_argument('cmds'); r.add_argument('-o', required=True)
     d = sub.add_parser('demo'); d.add_argument('-o', required=True)
     k = sub.add_parser('kernel'); k.add_argument('--words'); k.add_argument('--hol')
+    k.add_argument('--tiled-words', help='write the tiled kernel\'s words (kernel/tiled.fgk)')
     k.add_argument('--hol-words', help='write the words of the --words file (or kernel/raster.fgk) as a HOL theory')
     k.add_argument('--c', help='write the words of kernel/raster.fgk as the C file the library hands out (fd_kernel)')
     a = ap.parse_args()
@@ -65,26 +66,38 @@ def main():
             open(a.words, 'wb').write(struct.pack('<%dI' % len(ws), *ws))
         if a.hol:
             open(a.hol, 'w').write(kernel.hol_theory())
+        if a.tiled_words:
+            ws = kernel.words(kernel.tiled())
+            open(a.tiled_words, 'wb').write(struct.pack('<%dI' % len(ws), *ws))
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel')
         if a.c:
-            ws = read_words(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel', 'raster.fgk'))
-            rows = ['    ' + ' '.join('%du,' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
-            open(a.c, 'w').write('\n'.join([
-                '/* The raster kernel\'s words, as kernel/raster.fgk holds them, written by `tools/fahrdraw kernel --c`: the words',
-                '   hol/fdWordsScript.sml proves decode to the kernel raster_correct is about. */',
-                '#include "fahrdraw.h"', '', 'static const uint32_t words[%d] = {' % len(ws)] + rows + ['};', '',
-                'const uint32_t *fd_kernel(size_t *n) {', '    if (n != NULL) *n = %d;' % len(ws), '    return words;', '}', '']))
+            out = ['/* The kernels\' words, as kernel/raster.fgk and kernel/tiled.fgk hold them, written by `tools/fahrdraw kernel --c`: the',
+                   '   words hol/fdWordsScript.sml proves decode to the kernels raster_correct and tiled_draws are about. */',
+                   '#include "fahrdraw.h"', '']
+            for name, fn in (('raster', 'fd_kernel'), ('tiled', 'fd_kernel_tiled')):
+                ws = read_words(os.path.join(here, name + '.fgk'))
+                rows = ['    ' + ' '.join('%du,' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
+                out += ['static const uint32_t %s_words[%d] = {' % (name, len(ws))] + rows + ['};', '',
+                        'const uint32_t *%s(size_t *n) {' % fn, '    if (n != NULL) *n = %d;' % len(ws), '    return %s_words;' % name, '}', '']
+            open(a.c, 'w').write('\n'.join(out))
         if a.hol_words:
-            src = a.words or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel', 'raster.fgk')
-            ws = read_words(src)
-            lines = [' '.join('%dw;' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
-            lines[-1] = lines[-1].rstrip(';')
+            def hol_list(ws):
+                lines = [' '.join('%dw;' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
+                lines[-1] = lines[-1].rstrip(';')
+                return ['    ' + l for l in lines]
+            rw = read_words(a.words or os.path.join(here, 'raster.fgk'))
+            tw = read_words(a.tiled_words or os.path.join(here, 'tiled.fgk'))
             open(a.hol_words, 'w').write('\n'.join([
-                "(* The raster kernel's words, as kernel/raster.fgk holds them, read from that file by `tools/fahrdraw kernel --hol-words`, and",
-                "   proved to be what nanoFahr's loader decodes to the kernel the proofs are about. nanoFahr's load_correct proves its loader",
-                "   (gpuload.pnk) builds exactly what dkernel decodes, so these words, loaded, are the kernel raster_correct is about. *)",
+                "(* The kernels' words, as kernel/raster.fgk and kernel/tiled.fgk hold them, read from those files by `tools/fahrdraw kernel",
+                "   --hol-words`, and proved to be what nanoFahr's loader decodes to the kernels the proofs are about. nanoFahr's load_correct",
+                "   proves its loader (gpuload.pnk) builds exactly what dkernel decodes, so these words, loaded, are the kernels raster_correct and",
+                "   tiled_draws are about. *)",
                 'Theory fdWords', 'Ancestors', '  fdKernel gpuLoad', 'Libs', '  wordsLib', '',
-                'Definition raster_words_def:', '  raster_words : word32 list = ['] + ['    ' + l for l in lines] + ['  ]', 'End', '',
+                'Definition raster_words_def:', '  raster_words : word32 list = ['] + hol_list(rw) + ['  ]', 'End', '',
                 'Theorem raster_words_load:', '  dkernel raster_words = SOME raster_kernel', 'Proof',
+                '  EVAL_TAC', 'QED', '',
+                'Definition tiled_words_def:', '  tiled_words : word32 list = ['] + hol_list(tw) + ['  ]', 'End', '',
+                'Theorem tiled_words_load:', '  dkernel tiled_words = SOME tiled_kernel', 'Proof',
                 '  EVAL_TAC', 'QED', '']))
     return 0
 

@@ -52,10 +52,13 @@ test-bindings: build/vectors.txt build/libfahrdraw.a build/libfahrdraw.dylib
 
 test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib test-bindings
 	tools/fahrdraw kernel --words build/check.fgk && cmp build/check.fgk kernel/raster.fgk   # the shipped words are the generator's
+	tools/fahrdraw kernel --tiled-words build/check_t.fgk && cmp build/check_t.fgk kernel/tiled.fgk
 	tools/fahrdraw kernel --hol-words build/fdWordsScript.sml && cmp build/fdWordsScript.sml hol/fdWordsScript.sml
 	tools/fahrdraw kernel --c build/fd_kernel.c && cmp build/fd_kernel.c src/fd_kernel.c
 	python3 tests/test_core.py
 	python3 tests/test_binding.py
+	python3 tests/test_bins.py
+	python3 tests/test_tiled.py
 	python3 tests/test_rule.py
 	python3 tests/test_raster.py
 

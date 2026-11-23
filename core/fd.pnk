@@ -11,9 +11,11 @@
 //   check: k+0 the buffer's first cell, k+8 how many words; out k+16 the answer, k+24 width, k+32 height, k+40 how many commands
 //   begin: k+0 the buffer, k+8 its room in words, k+16 width, k+24 height; out k+32 the answer, k+40 the words used
 //   emit:  k+0 the buffer, k+8 its room, k+40 the words used, k+48 the opcode, k+56 to k+104 its words; out k+32 the answer
+//   bins:  k+0 a buffer emit wrote, k+16 the tile size, k+24 the bins' first cell, k+32 their room; out k+40 the answer,
+//          k+48 the words written, k+56 the longest list
 // An answer is 0 for done, or why not:
 //   1 header  2 size  3 a command missing, cut short or unknown  4 colour not premultiplied  5 rectangle out of range
-//   6 triangle out of range  7 blend mode  8 words after the last command  9 no room in the buffer
+//   6 triangle out of range  7 blend mode  8 words after the last command  9 no room in the buffer  11 a tile size not 1 to 2048
 
 // The command at cell a, with opcode op and z words, all of them in the buffer: 0 if the kernel may run it, or why not.
 fun cmd_ok(1 a, 1 op, 1 z) {
@@ -136,6 +138,110 @@ fun emit(1 k) {
   return 0;
 }
 
+// Whether the command at cell a, opcode op, can touch the tile of pixels lx <= x < hx, ly <= y < hy: 1 or 0. A clear or a blend
+// always can; a rectangle when its pixels meet the tile's; a triangle when its bounding box meets the tile's pixel centres.
+fun tch(1 a, 1 op, 1 lx, 1 hx, 1 ly, 1 hy) {
+  if (op == 2) {
+    if (hx <=+ (lds 1 (a + 8))) { return 0; }
+    if ((lds 1 (a + 24)) <=+ lx) { return 0; }
+    if (hy <=+ (lds 1 (a + 16))) { return 0; }
+    if ((lds 1 (a + 32)) <=+ ly) { return 0; }
+    return 1;
+  }
+  if (op == 3) {
+    var x0 = lds 1 (a + 8);
+    var y0 = lds 1 (a + 16);
+    var x1 = lds 1 (a + 24);
+    var y1 = lds 1 (a + 32);
+    var x2 = lds 1 (a + 40);
+    var y2 = lds 1 (a + 48);
+    var mnx = x0;
+    if (x1 <+ mnx) { mnx = x1; }
+    if (x2 <+ mnx) { mnx = x2; }
+    var mxx = x0;
+    if (mxx <+ x1) { mxx = x1; }
+    if (mxx <+ x2) { mxx = x2; }
+    var mny = y0;
+    if (y1 <+ mny) { mny = y1; }
+    if (y2 <+ mny) { mny = y2; }
+    var mxy = y0;
+    if (mxy <+ y1) { mxy = y1; }
+    if (mxy <+ y2) { mxy = y2; }
+    if (((hx << 4) - 8) <+ mnx) { return 0; }
+    if (mxx <+ ((lx << 4) + 8)) { return 0; }
+    if (((hy << 4) - 8) <+ mny) { return 0; }
+    if (mxy <+ ((ly << 4) + 8)) { return 0; }
+    return 1;
+  }
+  return 1;
+}
+
+// The bins of the buffer emit wrote at k+0, for tiles k+16 pixels a side, as tools/fdtools/bins.py writes them: the tile size, the
+// tiles across and down, the longest list, then where each tile's list starts, then the lists, each the cells of its commands.
+fun bins(1 k) {
+  var b = lds 1 k;
+  var ts = lds 1 (k + 16);
+  var o = lds 1 (k + 24);
+  var room = lds 1 (k + 32);
+  if (ts == 0) { return 11; }
+  if (2048 <+ ts) { return 11; }
+  var count = lds 1 (b + 16);
+  var w = lds 1 (b + 24);
+  var h = lds 1 (b + 32);
+  var tw = 0;
+  var acc = 0;
+  while (acc <+ w) {
+    acc = acc + ts;
+    tw = tw + 1;
+  }
+  var th = 0;
+  acc = 0;
+  while (acc <+ h) {
+    acc = acc + ts;
+    th = th + 1;
+  }
+  var nt = tw * th;
+  if (room <+ (nt + 5)) { return 9; }
+  st o, ts;
+  st (o + 8), tw;
+  st (o + 16), th;
+  var cur = nt + 5;
+  var longest = 0;
+  var t = 0;
+  var ly = 0;
+  while (ly <+ h) {
+    var lx = 0;
+    while (lx <+ w) {
+      st (o + ((t + 4) << 3)), cur;
+      var start = cur;
+      var pc = 5;
+      var i = 0;
+      while (i <+ count) {
+        var a = b + (pc << 3);
+        var op = lds 1 a;
+        var 1 z = csize(op);
+        var 1 hit = tch(a, op, lx, lx + ts, ly, ly + ts);
+        if (hit != 0) {
+          if (room <=+ cur) { return 9; }
+          st (o + (cur << 3)), pc;
+          cur = cur + 1;
+        }
+        pc = pc + z;
+        i = i + 1;
+      }
+      if (longest <+ (cur - start)) { longest = cur - start; }
+      t = t + 1;
+      lx = lx + ts;
+    }
+    ly = ly + ts;
+  }
+  st (o + ((t + 4) << 3)), cur;
+  st (o + 24), longest;
+  st (k + 48), cur;
+  st (k + 56), longest;
+  return 0;
+}
+
 fun main() {
   @fdbase(0, 0, @base, 0);
   return 0;
@@ -156,5 +262,11 @@ export fun fd_pk_begin(1 k) {
 export fun fd_pk_emit(1 k) {
   var 1 r = emit(k);
   st (k + 32), r;
+  return 0;
+}
+
+export fun fd_pk_bins(1 k) {
+  var 1 r = bins(k);
+  st (k + 40), r;
   return 0;
 }

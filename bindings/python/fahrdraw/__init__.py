@@ -50,6 +50,9 @@ _lib.fd_words.argtypes = [_p, ctypes.POINTER(_u32), ctypes.c_size_t, ctypes.POIN
 _lib.fd_check.argtypes = [ctypes.POINTER(_u32), ctypes.c_size_t, ctypes.POINTER(_u32 * 3)]
 _lib.fd_kernel.argtypes = [ctypes.POINTER(ctypes.c_size_t)]
 _lib.fd_kernel.restype = ctypes.POINTER(_u32)
+_lib.fd_bins.argtypes = [_p, _u32, ctypes.POINTER(_u32), ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(_u32)]
+_lib.fd_kernel_tiled.argtypes = [ctypes.POINTER(ctypes.c_size_t)]
+_lib.fd_kernel_tiled.restype = ctypes.POINTER(_u32)
 _lib.fd_rgba.argtypes = [ctypes.c_uint8] * 4
 _lib.fd_rgba.restype = _u32
 
@@ -88,6 +91,14 @@ class Buffer:
         _ok(_lib.fd_words(self._b, out, n.value, ctypes.byref(n)))
         return list(out)
 
+    def bins(self, tile):
+        """The bins for the tiled kernel, tiles tile x tile pixels, and the longest list, the kernel's one bound."""
+        n, longest = ctypes.c_size_t(), _u32()
+        _ok(_lib.fd_bins(self._b, tile, None, 0, ctypes.byref(n), ctypes.byref(longest)))
+        out = (_u32 * n.value)()
+        _ok(_lib.fd_bins(self._b, tile, out, n.value, ctypes.byref(n), ctypes.byref(longest)))
+        return list(out), longest.value
+
 
 def check(words):
     """(width, height, commands) of a command buffer the kernel may run; FdError otherwise."""
@@ -101,4 +112,11 @@ def kernel():
     """The raster kernel's words, for FahrGPU's loader."""
     n = ctypes.c_size_t()
     p = _lib.fd_kernel(ctypes.byref(n))
+    return [p[i] for i in range(n.value)]
+
+
+def kernel_tiled():
+    """The tiled kernel's words: buffer 2 the bins, the one bound the longest list."""
+    n = ctypes.c_size_t()
+    p = _lib.fd_kernel_tiled(ctypes.byref(n))
     return [p[i] for i in range(n.value)]

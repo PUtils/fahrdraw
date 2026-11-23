@@ -13,6 +13,7 @@ extern void *cml_stackend;
 extern void fd_pk_check(uint64_t k);
 extern void fd_pk_begin(uint64_t k);
 extern void fd_pk_emit(uint64_t k);
+extern void fd_pk_bins(uint64_t k);
 
 #define MIB (1024ULL * 1024ULL)
 #define BLOCK 128   /* a control block: 16 cells */
@@ -134,6 +135,28 @@ int fd_check(const uint32_t *words, size_t n, fd_info *info) {
         info->commands = (uint32_t)get(k + 40);
     }
     return r;
+}
+
+int fd_bins(const fd_buf *b, uint32_t tile, uint32_t *out, size_t cap, size_t *n, uint32_t *longest) {
+    if (!ready) return FD_E_STATE;
+    if (b == NULL || n == NULL) return FD_E_ARG;
+    uint64_t avail = (uint64_t)(top - next);
+    if (avail < BLOCK + 64) return FD_E_STATE;
+    uint8_t *k = next, *o = next + BLOCK;   /* free memory, used for the call only */
+    memset(k, 0, BLOCK);
+    put(k, get(b->k));
+    put(k + 16, tile);
+    put(k + 24, (uint64_t)(uintptr_t)o);
+    put(k + 32, (avail - BLOCK) / 8);
+    fd_pk_bins((uint64_t)(uintptr_t)k);
+    int r = (int)get(k + 40);
+    if (r != FD_OK) return r;
+    uint64_t used = get(k + 48);
+    *n = (size_t)used;
+    if (longest != NULL) *longest = (uint32_t)get(k + 56);
+    if (out != NULL)
+        for (uint64_t i = 0; i < used && i < cap; i++) out[i] = (uint32_t)get(o + 8 * i);
+    return FD_OK;
 }
 
 uint32_t fd_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
