@@ -22,20 +22,22 @@ val call_k = prove(``FLOOKUP t.code f = SOME ([(«k», One)], body, One) /\ FLOO
   fs[fix_clock_def, dec_clock_def] >>
   `st with clock := st.clock = st` by simp[state_component_equality] >> simp[]);
 val ess = run_ss @ [eval_def, mem_store_def, mem_stores_def, flatten_def, set_var_def, dec_clock_def];
-val pk_check = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code /\ ctl s k b (LENGTH wl) /\ k + 16w IN s.memaddrs /\
-   wcells s b wl /\ LENGTH wl < 2 ** 58 /\ 3 * LENGTH wl + 1 < s.clock ==>
+val pk_check = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code /\ ctl s k b (LENGTH wl) ilen /\ k + 16w IN s.memaddrs /\
+   wcells s b wl /\ LENGTH wl < 2 ** 58 /\ ilen < 18446744073709551616 /\ 3 * LENGTH wl + 1 < s.clock ==>
    ?ck M'. evaluate (fd_pk_check_body, s) = (SOME (Return (ValWord 0w)), s with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
      case decode wl of
        NONE => ?r. r <> 0w /\ M' = (k + 16w =+ Word r) s.memory
      | SOME (w, h, cs) =>
-         M' = (k + 16w =+ Word 0w) ((k + 40w =+ Word (n2w (LENGTH cs))) ((k + 32w =+ Word (n2w h)) ((k + 24w =+ Word (n2w w)) s.memory)))``,
+         if srcs_ok ilen cs then
+           M' = (k + 16w =+ Word 0w) ((k + 40w =+ Word (n2w (LENGTH cs))) ((k + 32w =+ Word (n2w h)) ((k + 24w =+ Word (n2w w)) s.memory)))
+         else ?r. r <> 0w /\ M' = (k + 16w =+ Word r) s.memory``,
   strip_tac >> qspec_then `dec_clock s with locals := FEMPTY |+ («k», ValWord k)` mp_tac (Q.GEN `s` check_correct) >>
   impl_tac >- fs[dec_clock_def, ctl_def, wcells_def] >> strip_tac >>
   drule entry_lookup >> strip_tac >>
   `FLOOKUP s.locals «k» = SOME (ValWord k) /\ s.clock <> 0` by fs[FLOOKUP_UPDATE] >>
   drule_all call_k >> strip_tac >>
   simp[fd_pk_check_body_def, Once evaluate_def] >> simp[] >> rpt (CHANGED_TAC (fs (ess @ [dec_clock_def])) ORELSE IF_CASES_TAC) >>
-  Cases_on `decode wl` >> fs[] >> TRY (PairCases_on `x`) >> fs[state_component_equality, ctl_def, APPLY_UPDATE_THM] >> metis_tac[]);
+  Cases_on `decode wl` >> fs[] >> TRY (PairCases_on `x`) >> fs[] >> TRY (Cases_on `srcs_ok ilen x2`) >> fs[state_component_equality, ctl_def, APPLY_UPDATE_THM] >> metis_tac[]);
 (* begin: the answer at k + 32w *)
 val pk_begin = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code /\ s.clock <> 0 /\ k + 32w IN s.memaddrs /\
    k IN s.memaddrs /\ k + 8w IN s.memaddrs /\ k + 16w IN s.memaddrs /\ k + 24w IN s.memaddrs /\ k + 40w IN s.memaddrs /\

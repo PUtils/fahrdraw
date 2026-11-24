@@ -9,18 +9,23 @@ Libs
 
 (* ---- The helpers: a command's size, and whether its words are valid ---- *)
 
-val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else 0`;
+val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else 0`;
 val csize_correct = prove(``FLOOKUP s.locals «op» = SOME (ValWord v) ==>
    evaluate (csize_body, s) = (SOME (Return (ValWord (n2w (csz v)))), s with locals := FEMPTY)``,
   strip_tac >> simp[csize_body_def] >> rpt (CHANGED_TAC (fs (flag :: run_ss)) ORELSE IF_CASES_TAC) >> fs[csz_def, panSemTheory.state_component_equality]);
 val cvalid_def = Define `
-  cvalid (oc : word32) (args : word32 list) <=>
+  cvalid ilen (oc : word32) (args : word32 list) <=>
     if oc = 1w then premul (EL 0 args)
     else if oc = 2w then premul (EL 4 args) /\ w2n (EL 0 args) <= 2048 /\ w2n (EL 1 args) <= 2048 /\
                         w2n (EL 2 args) <= 2048 /\ w2n (EL 3 args) <= 2048
     else if oc = 3w then premul (EL 6 args) /\ w2n (EL 0 args) < 32768 /\ w2n (EL 1 args) < 32768 /\ w2n (EL 2 args) < 32768 /\
                         w2n (EL 3 args) < 32768 /\ w2n (EL 4 args) < 32768 /\ w2n (EL 5 args) < 32768
     else if oc = 4w then w2n (EL 0 args) <= 1
+    else if oc = 5w then
+      image_ok (w2n (EL 1 args)) (w2n (EL 2 args)) (w2n (EL 3 args)) (w2n (EL 4 args)) (w2n (EL 5 args)) (w2n (EL 6 args))
+               (w2n (EL 7 args)) (w2n (EL 8 args)) (w2n (EL 9 args)) (w2n (EL 10 args)) (w2n (EL 11 args)) (w2n (EL 12 args))
+               (w2n (EL 13 args)) /\
+      w2n (EL 0 args) + ((w2n (EL 2 args) - 1) * w2n (EL 3 args) + w2n (EL 1 args)) <= ilen
     else F`;
 val pss = run_ss @ [panSemTheory.eval_def, mem_load_def, flag];
 val w2w_lemmas = map blastLib.BBLAST_PROVE [
@@ -36,8 +41,11 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 1w) = (x = 1w)``,
   ``((w2w (x:word32) : word64) = 2w) = (x = 2w)``,
   ``((w2w (x:word32) : word64) = 3w) = (x = 3w)``,
-  ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``];
-val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w``,
+  ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``,
+  ``((w2w (x:word32) : word64) = 5w) = (x = 5w)``,
+  ``((255w : word64) <+ w2w (x:word32)) = (255w <+ x)``,
+  ``((w2w (x:word32) : word64) <=+ w2w y) = (x <=+ y)``];
+val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w``,
   rw[csz_def] >> fs w2w_lemmas);
 val lsr_n2w = prove(``(x:word32) >>> k = n2w (w2n x DIV 2 ** k)``,
   ONCE_REWRITE_TAC [GSYM wordsTheory.w2n_11] >> REWRITE_TAC [wordsTheory.w2n_lsr, wordsTheory.w2n_n2w] >>
@@ -54,20 +62,37 @@ val premul_w = prove(``premul (c:word32) <=> ~(c >>> 24 <+ c && 255w) /\ ~(c >>>
   `w2n c DIV 256 < 4294967296 /\ w2n c DIV 65536 < 4294967296` by (conj_tac >> irule LESS_EQ_LESS_TRANS >> qexists_tac `w2n c` >> simp[DIV_LESS_EQ]) >>
   simp[NOT_LESS]);
 val lo_lit = prove(``k < 4294967296 ==> ((n2w k : word32) <+ x <=> k < w2n x)``, rw[wordsTheory.WORD_LO]);
-val cmd_ok_correct = prove(``s.locals = FEMPTY |+ («a», ValWord a) |+ («op», ValWord (w2w oc)) |+ («z», ValWord (n2w (csz (w2w oc)))) /\
-   0 < csz (w2w oc) /\
+val img_end = prove(``(x:word32) <> 0w /\ ~(2048w <+ x) /\ ~(2048w <+ y) /\ ilen < 18446744073709551616 ==>
+   ((n2w ilen : word64) <+ w2w (o' : word32) + ((w2w x - 1w) * w2w (y : word32) + w2w (z : word32)) <=> ilen < w2n o' + ((w2n x - 1) * w2n y + w2n z))``,
+  strip_tac >> `w2n x <= 2048 /\ w2n y <= 2048 /\ 0 < w2n x` by (fs[WORD_NOT_LOWER, WORD_LS] >> Cases_on `x` >> fs[]) >>
+  `w2n o' < 4294967296 /\ w2n z < 4294967296` by (rpt conj_tac >> mp_tac (INST_TYPE [alpha |-> ``:32``] w2n_lt) >> simp[]) >>
+  `(w2n x - 1) * w2n y <= 2048 * 2048` by (irule LESS_MONO_MULT2 >> decide_tac) >>
+  `(w2w x : word64) - 1w = n2w (w2n x - 1)` by simp[w2w_def, n2w_sub] >>
+  `w2n y * (w2n x - 1) <= 4194304` by (`w2n y * (w2n x - 1) = (w2n x - 1) * w2n y` by simp[] >> decide_tac) >>
+  `w2n o' + (w2n z + w2n y * (w2n x - 1)) < 18446744073709551616` by decide_tac >>
+  simp[w2w_def, word_mul_n2w, word_add_n2w, word_lo_n2w]);
+val img_end2 = prove(``(x:word32) <> 0w /\ ~(2048w <+ x) /\ ~(2048w <+ y) /\ ilen < 18446744073709551616 ==>
+   ((n2w ilen : word64) <+ w2w (o' : word32) + w2w (z : word32) + w2w (y : word32) * (w2w x + -1w) <=>
+    ilen < w2n o' + ((w2n x - 1) * w2n y + w2n z))``,
+  strip_tac >> drule_all img_end >> disch_then (qspecl_then [`z`, `o'`] (SUBST1_TAC o SYM)) >>
+  `(w2w x : word64) + -1w = w2w x - 1w` by rewrite_tac[word_sub_def] >> pop_assum SUBST1_TAC >>
+  `w2w o' + w2w z + w2w y * (w2w x - 1w) = (w2w o' + ((w2w x - 1w) * w2w y + w2w z) : word64)` by
+     (simp[WORD_MULT_COMM] >> metis_tac[WORD_ADD_COMM, WORD_ADD_ASSOC]) >> pop_assum SUBST1_TAC >> rewrite_tac[]);
+val w2w0 = blastLib.BBLAST_PROVE ``((w2w (x:word32) : word64) = 0w) = (x = 0w)``;
+val cmd_ok_correct = prove(``s.locals = FEMPTY |+ («a», ValWord a) |+ («op», ValWord (w2w oc)) |+ («z», ValWord (n2w (csz (w2w oc)))) |+ («ilen», ValWord (n2w ilen)) /\
+   0 < csz (w2w oc) /\ ilen < 18446744073709551616 /\
    (!j. j < csz (w2w oc) ==> a + n2w (8 * j) IN s.memaddrs /\ s.memory (a + n2w (8 * j)) = Word (w2w (EL j (oc :: args)))) ==>
-   ?r. evaluate (cmd_ok_body, s) = (SOME (Return (ValWord r)), s with locals := FEMPTY) /\ (r = 0w <=> cvalid oc args)``,
-  strip_tac >> drule csz_pos >> strip_tac >> rpt BasicProvers.VAR_EQ_TAC >> fs[csz_def] >>
-  map_every (fn j => TRY (qpat_assum `!j. j < _ ==> _` (qspec_then [QUOTE (Int.toString j)] (assume_tac o SIMP_RULE (srw_ss()) [])))) [0,1,2,3,4,5,6,7] >>
-  simp[cmd_ok_body_def] >> rpt (CHANGED_TAC (fs (pss @ w2w_lemmas @ [FLOOKUP_UPDATE])) ORELSE IF_CASES_TAC) >>
-  fs[cvalid_def, premul_w, panSemTheory.state_component_equality, wordsTheory.WORD_NOT_LOWER, wordsTheory.WORD_NOT_LOWER_EQUAL, wordsTheory.WORD_LO, wordsTheory.WORD_LS, wordsTheory.w2n_w2w] >> TRY decide_tac);
+   ?r. evaluate (cmd_ok_body, s) = (SOME (Return (ValWord r)), s with locals := FEMPTY) /\ (r = 0w <=> cvalid ilen oc args)``,
+  (strip_tac >> drule csz_pos >> strip_tac >> rpt BasicProvers.VAR_EQ_TAC >> fs[csz_def] >>
+  map_every (fn j => TRY (qpat_assum `!j. j < _ ==> _` (qspec_then [QUOTE (Int.toString j)] (assume_tac o SIMP_RULE (srw_ss()) [])))) (List.tabulate (15, I)) >>
+  simp[cmd_ok_body_def] >> rpt (CHANGED_TAC (fs (pss @ w2w_lemmas @ [FLOOKUP_UPDATE, img_end, img_end2, w2w0])) ORELSE IF_CASES_TAC) >>
+  fs[cvalid_def, image_ok_def, max_side_def, premul_w, panSemTheory.state_component_equality, wordsTheory.WORD_NOT_LOWER, wordsTheory.WORD_NOT_LOWER_EQUAL, wordsTheory.WORD_LO, wordsTheory.WORD_LS, wordsTheory.w2n_w2w] >> TRY decide_tac));
 
 
 (* ---- Calls ---- *)
 val core_lookup = prove(``core_in c ==>
   FLOOKUP c «csize» = SOME ([(«op», One)], csize_body, One) /\
-  FLOOKUP c «cmd_ok» = SOME ([(«a», One); («op», One); («z», One)], cmd_ok_body, One)``,
+  FLOOKUP c «cmd_ok» = SOME ([(«a», One); («op», One); («z», One); («ilen», One)], cmd_ok_body, One)``,
   rw[fdCoreProgTheory.core_in_def] >> first_x_assum irule >> simp[fdCoreProgTheory.core_code_def]);
 val shl3 = prove(``(n2w p << 3) = (n2w (8 * p) : word64)``, rewrite_tac[WORD_MUL_LSL, word_mul_n2w] >> simp[]);
 val call_csize = prove(``core_in t.code /\ eval t e = SOME (ValWord v) /\ t.clock <> 0 ==>
@@ -84,27 +109,27 @@ val call_csize = prove(``core_in t.code /\ eval t e = SOME (ValWord v) /\ t.cloc
 
 val wcells_def = Define `wcells (s : (64, 'ffi) panSem$state) b wl <=>
   !q. q < LENGTH wl ==> b + n2w (8 * q) IN s.memaddrs /\ s.memory (b + n2w (8 * q)) = Word (w2w (EL q (wl : word32 list)))`;
-val csz_le = prove(``csz v <= 8``, rw[csz_def]);
-val cmd_ok_at = prove(``s.locals = FEMPTY |+ («a», ValWord (b + n2w (8 * p))) |+ («op», ValWord (w2w (EL p wl))) |+ («z», ValWord (n2w (csz (w2w (EL p wl))))) /\
-   0 < csz (w2w (EL p wl)) /\ p + csz (w2w (EL p wl)) <= LENGTH wl /\ wcells s b wl ==>
-   ?r. evaluate (cmd_ok_body, s) = (SOME (Return (ValWord r)), s with locals := FEMPTY) /\ (r = 0w <=> cvalid (EL p wl) (DROP (p + 1) wl))``,
+val csz_le = prove(``csz v <= 15``, rw[csz_def]);
+val cmd_ok_at = prove(``s.locals = FEMPTY |+ («a», ValWord (b + n2w (8 * p))) |+ («op», ValWord (w2w (EL p wl))) |+ («z», ValWord (n2w (csz (w2w (EL p wl))))) |+ («ilen», ValWord (n2w ilen)) /\
+   0 < csz (w2w (EL p wl)) /\ p + csz (w2w (EL p wl)) <= LENGTH wl /\ wcells s b wl /\ ilen < 18446744073709551616 ==>
+   ?r. evaluate (cmd_ok_body, s) = (SOME (Return (ValWord r)), s with locals := FEMPTY) /\ (r = 0w <=> cvalid ilen (EL p wl) (DROP (p + 1) wl))``,
   strip_tac >> irule cmd_ok_correct >> simp[] >> qexists_tac `b + n2w (8 * p)` >> simp[] >> rpt strip_tac >>
   fs[wcells_def] >> first_x_assum (qspec_then `p + j` mp_tac) >> impl_tac >- decide_tac >>
   simp[GSYM word_add_n2w, LEFT_ADD_DISTRIB, WORD_ADD_ASSOC] >>
   `EL j (EL p wl :: DROP (p + 1) wl) = EL (p + j) wl` suffices_by simp[] >>
   Cases_on `j` >> simp[rich_listTheory.EL_DROP, ADD1]);
 val call_cmd_ok = prove(``core_in t.code /\ eval t e1 = SOME (ValWord (b + n2w (8 * p))) /\ eval t e2 = SOME (ValWord (w2w (EL p wl))) /\
-   eval t e3 = SOME (ValWord (n2w (csz (w2w (EL p wl))))) /\
+   eval t e3 = SOME (ValWord (n2w (csz (w2w (EL p wl))))) /\ eval t e4 = SOME (ValWord (n2w ilen)) /\ ilen < 18446744073709551616 /\
    0 < csz (w2w (EL p wl)) /\ p + csz (w2w (EL p wl)) <= LENGTH wl /\ wcells t b wl /\ t.clock <> 0 ==>
-   ?r. (r = 0w <=> cvalid (EL p wl) (DROP (p + 1) wl)) /\
+   ?r. (r = 0w <=> cvalid ilen (EL p wl) (DROP (p + 1) wl)) /\
      (FLOOKUP t.locals rv = SOME (ValWord r0) ==>
-        evaluate (Call (SOME (SOME (Local, rv), NONE)) «cmd_ok» [e1; e2; e3], t) =
+        evaluate (Call (SOME (SOME (Local, rv), NONE)) «cmd_ok» [e1; e2; e3; e4], t) =
           (NONE, set_var rv (ValWord r) (t with clock := t.clock - 1))) /\
-     evaluate (DecCall rt One «cmd_ok» [e1; e2; e3] p1, t) =
+     evaluate (DecCall rt One «cmd_ok» [e1; e2; e3; e4] p1, t) =
       (\(res', st'). (res', st' with locals := res_var st'.locals (rt, FLOOKUP t.locals rt)))
         (evaluate (p1, set_var rt (ValWord r) (t with clock := t.clock - 1)))``,
   strip_tac >> drule core_lookup >> strip_tac >>
-  qspecl_then [`dec_clock t with locals := FEMPTY |+ («a», ValWord (b + n2w (8 * p))) |+ («op», ValWord (w2w (EL p wl))) |+ («z», ValWord (n2w (csz (w2w (EL p wl)))))`]
+  qspecl_then [`dec_clock t with locals := FEMPTY |+ («a», ValWord (b + n2w (8 * p))) |+ («op», ValWord (w2w (EL p wl))) |+ («z», ValWord (n2w (csz (w2w (EL p wl))))) |+ («ilen», ValWord (n2w ilen))`]
     mp_tac (Q.GEN `s` cmd_ok_at) >>
   impl_tac >- fs[wcells_def, dec_clock_def] >> strip_tac >> qexists_tac `r` >> simp[] >>
   simp[Once evaluate_def, lookup_code_def, shape_of_def, OPT_MMAP_def, FUPDATE_LIST_THM] >>
@@ -114,15 +139,15 @@ val call_cmd_ok = prove(``core_in t.code /\ eval t e1 = SOME (ValWord (b + n2w (
   simp[]);
 
 val dpre_def = Define `
-  dpre 0 ws = SOME ws /\
-  dpre (SUC m) [] = NONE /\
-  dpre (SUC m) ((oc : word32) :: ws) =
-    if 0 < csz (w2w oc) /\ csz (w2w oc) - 1 <= LENGTH ws /\ cvalid oc ws then dpre m (DROP (csz (w2w oc) - 1) ws) else NONE`;
+  dpre ilen 0 ws = SOME ws /\
+  dpre ilen (SUC m) [] = NONE /\
+  dpre ilen (SUC m) ((oc : word32) :: ws) =
+    if 0 < csz (w2w oc) /\ csz (w2w oc) - 1 <= LENGTH ws /\ cvalid ilen oc ws then dpre ilen m (DROP (csz (w2w oc) - 1) ws) else NONE`;
 val call_cmd_ok_asg = prove(``core_in t.code /\ eval t e1 = SOME (ValWord (b + n2w (8 * p))) /\ eval t e2 = SOME (ValWord (w2w (EL p wl))) /\
-   eval t e3 = SOME (ValWord (n2w (csz (w2w (EL p wl))))) /\
+   eval t e3 = SOME (ValWord (n2w (csz (w2w (EL p wl))))) /\ eval t e4 = SOME (ValWord (n2w ilen)) /\ ilen < 18446744073709551616 /\
    0 < csz (w2w (EL p wl)) /\ p + csz (w2w (EL p wl)) <= LENGTH wl /\ wcells t b wl /\ t.clock <> 0 /\ FLOOKUP t.locals rv = SOME (ValWord r0) ==>
-   ?r. (r = 0w <=> cvalid (EL p wl) (DROP (p + 1) wl)) /\
-        evaluate (Call (SOME (SOME (Local, rv), NONE)) «cmd_ok» [e1; e2; e3], t) =
+   ?r. (r = 0w <=> cvalid ilen (EL p wl) (DROP (p + 1) wl)) /\
+        evaluate (Call (SOME (SOME (Local, rv), NONE)) «cmd_ok» [e1; e2; e3; e4], t) =
           (NONE, set_var rv (ValWord r) (t with clock := t.clock - 1))``,
   strip_tac >> drule_all call_cmd_ok >> metis_tac[]);
 fun is_call t = (let val (f, args) = strip_comb t
@@ -150,12 +175,13 @@ val csz_mod = prove(``csz v MOD 18446744073709551616 = csz v``, assume_tac csz_l
 val loop_correct = prove(``!m t p j.
   core_in t.code /\ wcells t b wl /\ LENGTH wl < 2 ** 58 /\
   FLOOKUP t.locals «b» = SOME (ValWord b) /\ FLOOKUP t.locals «n» = SOME (ValWord (n2w (LENGTH wl))) /\
+  FLOOKUP t.locals «ilen» = SOME (ValWord (n2w ilen)) /\ ilen < 18446744073709551616 /\
   FLOOKUP t.locals «count» = SOME (ValWord (n2w (j + m))) /\ j + m < 2 ** 32 /\
   FLOOKUP t.locals «pc» = SOME (ValWord (n2w p)) /\ FLOOKUP t.locals «i» = SOME (ValWord (n2w j)) /\
   (?r0. FLOOKUP t.locals «r» = SOME (ValWord r0)) /\
   FLOOKUP t.locals «a» = NONE /\ FLOOKUP t.locals «op» = NONE /\ FLOOKUP t.locals «z» = NONE /\
   p <= LENGTH wl /\ 3 * (LENGTH wl - p) + 3 < t.clock ==>
-  ?ck lc. case dpre m (DROP p wl) of
+  ?ck lc. case dpre ilen m (DROP p wl) of
     SOME rest => evaluate (^loop_tm, t) = (NONE, t with <|locals := lc; clock := ck|>) /\
                  FLOOKUP lc «pc» = SOME (ValWord (n2w (LENGTH wl - LENGTH rest))) /\
                  (!x. x <> «pc» /\ x <> «i» /\ x <> «r» ==> FLOOKUP lc x = FLOOKUP t.locals x)
@@ -168,21 +194,23 @@ val loop_correct = prove(``!m t p j.
       fs[panSemTheory.state_component_equality])) >>
   (`p < LENGTH wl` by decide_tac >> `DROP p wl = EL p wl :: DROP (p + 1) wl` by simp[rich_listTheory.DROP_EL_CONS] >>
    first_assum (qspec_then `p` mp_tac) >> impl_tac >- simp[] >> strip_tac >>
-   `csz (w2w (EL p wl)) <= 8 /\ p + csz (w2w (EL p wl)) < 2 ** 64` by (qspec_then `w2w (EL p wl)` assume_tac (GEN_ALL csz_le) >> fs[]) >>
+   `csz (w2w (EL p wl)) <= 15 /\ p + csz (w2w (EL p wl)) < 2 ** 64` by (qspec_then `w2w (EL p wl)` assume_tac (GEN_ALL csz_le) >> fs[]) >>
    rpt (CHANGED_TAC (fs (pss2 @ lss @ [lo_n2w, ls_n2w, csz_mod])) ORELSE IF_CASES_TAC ORELSE call_tac2 [call_csize, call_cmd_ok_asg] (pss2 @ lss)) >>
    simp[dpre_def, rich_listTheory.DROP_DROP_T] >> fs[panSemTheory.state_component_equality]) >>
   (qmatch_goalsub_abbrev_tac `evaluate (_, t with <|locals := lc1; clock := _|>)` >>
   first_x_assum (qspecl_then [`t with <|locals := lc1; clock := t.clock - 3|>`, `p + csz (w2w (EL p wl))`, `j + 1`] mp_tac) >>
   impl_tac >- (fs[Abbr `lc1`, FLOOKUP_UPDATE, DOMSUB_FLOOKUP_THM, wcells_def] >> rpt conj_tac >> TRY (simp[word_add_n2w] >> NO_TAC) >> decide_tac) >>
   strip_tac >> qexists_tac `ck` >> qexists_tac `lc` >>
-  Cases_on `dpre m (DROP (p + csz (w2w (EL p wl))) wl)` >> fs[] >> rw[] >> fs[Abbr `lc1`, FLOOKUP_UPDATE, DOMSUB_FLOOKUP_THM] >> rw[] >> fs[]));
+  Cases_on `dpre ilen m (DROP (p + csz (w2w (EL p wl))) wl)` >> fs[] >> rw[] >> fs[Abbr `lc1`, FLOOKUP_UPDATE, DOMSUB_FLOOKUP_THM] >> rw[] >> fs[]));
 
-val dpre_dcmds = prove(``!m ws. dcmds m ws <> NONE <=> dpre m ws = SOME []``,
-  Induct >- (Cases >> simp[dcmds_def, dpre_def]) >> Cases >- simp[dcmds_def, dpre_def] >>
+val omap_cons = prove(``(?cs. OPTION_MAP (CONS c) X = SOME cs /\ srcs_ok l cs) <=> srcs_ok l [c] /\ (?cs'. X = SOME cs' /\ srcs_ok l cs')``,
+  Cases_on `X` >> simp[srcs_ok_def] >> metis_tac[]);
+val dpre_dcmds = prove(``!m ws. (?cs. dcmds m ws = SOME cs /\ srcs_ok ilen cs) <=> dpre ilen m ws = SOME []``,
+  Induct >- (Cases >> simp[dcmds_def, dpre_def, srcs_ok_def]) >> Cases >- simp[dcmds_def, dpre_def] >>
   rename1 `oc :: ws` >> simp[dcmds_def, dpre_def] >>
-  Cases_on `oc = 1w` >> Cases_on `oc = 2w` >> Cases_on `oc = 3w` >> Cases_on `oc = 4w` >>
+  Cases_on `oc = 1w` >> Cases_on `oc = 2w` >> Cases_on `oc = 3w` >> Cases_on `oc = 4w` >> Cases_on `oc = 5w` >>
   fs[csz_def, cvalid_def] >> fs w2w_lemmas >>
-  BasicProvers.EVERY_CASE_TAC >> fs[max_fixed_def, max_side_def] >> rw[] >> fs[] >> metis_tac[]);
+  BasicProvers.EVERY_CASE_TAC >> fs[omap_cons] >> fs[srcs_ok_def, image_ok_def, max_side_def, max_fixed_def] >> rw[EQ_IMP_THM] >> fs[]);
 val dcmds_len = prove(``!n ws cs. dcmds n ws = SOME cs ==> LENGTH cs = n``,
   Induct >> rw[dcmds_def] >> BasicProvers.EVERY_CASE_TAC >> fs[] >> rw[] >> res_tac >> simp[]);
 val decode_alt = prove(``decode wl =
@@ -193,21 +221,23 @@ val decode_alt = prove(``decode wl =
   Cases_on `wl` >> simp[decode_def] >> Cases_on `t` >> simp[] >> Cases_on `t'` >> simp[] >> Cases_on `t` >> simp[] >> Cases_on `t'` >> simp[] >>
   fs[magic_def, max_side_def]);
 
-val ctl_def = Define `ctl (s : (64, 'ffi) panSem$state) k b N <=>
+val ctl_def = Define `ctl (s : (64, 'ffi) panSem$state) k b N ilen <=>
   k IN s.memaddrs /\ k + 8w IN s.memaddrs /\ k + 24w IN s.memaddrs /\ k + 32w IN s.memaddrs /\ k + 40w IN s.memaddrs /\
-  s.memory k = Word b /\ s.memory (k + 8w) = Word (n2w N)`;
+  k + 48w IN s.memaddrs /\ s.memory k = Word b /\ s.memory (k + 8w) = Word (n2w N) /\ s.memory (k + 48w) = Word (n2w ilen)`;
 val w2w_more = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 0w) = (x = 0w)``,
   ``((w2w (x:word32) : word64) = 1465009222w) = (x = 1465009222w)``];
-val dpre_len = prove(``!m ws rest. dpre m ws = SOME rest ==> LENGTH rest <= LENGTH ws``,
+val dpre_len = prove(``!m ws rest. dpre ilen m ws = SOME rest ==> LENGTH rest <= LENGTH ws``,
   Induct >> Cases_on `ws` >> rw[dpre_def] >> res_tac >> fs[]);
-val check_thm = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code /\ ctl s k b (LENGTH wl) /\ wcells s b wl /\
-   LENGTH wl < 2 ** 58 /\ 3 * LENGTH wl < s.clock ==>
+val check_thm = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code /\ ctl s k b (LENGTH wl) ilen /\ wcells s b wl /\
+   LENGTH wl < 2 ** 58 /\ ilen < 18446744073709551616 /\ 3 * LENGTH wl < s.clock ==>
    ?r ck M'. evaluate (check_body, s) = (SOME (Return (ValWord r)), s with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
      case decode wl of
        NONE => r <> 0w /\ M' = s.memory
-     | SOME (w, h, cs) => r = 0w /\
-         M' = (k + 40w =+ Word (n2w (LENGTH cs))) ((k + 32w =+ Word (n2w h)) ((k + 24w =+ Word (n2w w)) s.memory))``,
+     | SOME (w, h, cs) =>
+         if srcs_ok ilen cs then r = 0w /\
+           M' = (k + 40w =+ Word (n2w (LENGTH cs))) ((k + 32w =+ Word (n2w h)) ((k + 24w =+ Word (n2w w)) s.memory))
+         else r <> 0w /\ M' = s.memory``,
   (strip_tac >> fs[ctl_def] >> once_rewrite_tac[decode_alt] >> simp[check_body_def] >>
   `LENGTH wl < 2 ** 64` by fs[] >>
   Cases_on `LENGTH wl < 5` >- (rpt (CHANGED_TAC (fs (pss2 @ lss @ [lo_n2w, ls_n2w])) ORELSE IF_CASES_TAC) >> fs[panSemTheory.state_component_equality])) >>
@@ -218,9 +248,9 @@ val check_thm = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.cod
   qspecl_then [`w2n (EL 2 wl)`, `st`, `5`, `0`] mp_tac loop_correct >>
   impl_tac >- (fs[Abbr `st`, FLOOKUP_UPDATE, wcells_def, w2w_def] >> assume_tac (Q.SPEC `EL 2 wl` (INST_TYPE [alpha |-> ``:32``] w2n_lt)) >> fs[]) >>
   strip_tac) >>
-  (qspecl_then [`w2n (EL 2 wl)`, `DROP 5 wl`] assume_tac dpre_dcmds >>
-  Cases_on `dpre (w2n (EL 2 wl)) (DROP 5 wl)` >> fs[] >>
-  Cases_on `dcmds (w2n (EL 2 wl)) (DROP 5 wl)` >> fs[] >>
+  (qspecl_then [`w2n (EL 2 wl)`, `DROP 5 wl`] assume_tac (Q.GEN `ilen` dpre_dcmds |> Q.SPEC `ilen`) >>
+  Cases_on `dpre ilen (w2n (EL 2 wl)) (DROP 5 wl)` >> fs[] >>
+  Cases_on `dcmds (w2n (EL 2 wl)) (DROP 5 wl)` >> fs[] >> TRY (Cases_on `srcs_ok ilen x'`) >> fs[] >>
   TRY (drule dpre_len >> strip_tac) >> TRY (drule dcmds_len >> strip_tac) >>
   TRY (map_every (fn v => qpat_assum `!x. _ ==> FLOOKUP lc x = _` (assume_tac o SIMP_RULE (srw_ss()) [Abbr `st`, FLOOKUP_UPDATE] o Q.SPEC v))
          [`«w»`, `«h»`, `«count»`, `«k»`, `«n»`]) >>
@@ -252,7 +282,7 @@ val cell_lit = LIST_CONJ (List.concat (map (fn c =>
       val ci = numSyntax.term_of_int c
   in [prove(mk_eq(``cell b ^ci``, ``b + ^l``), simp[cell_def]),
       prove(mk_eq(``cell b i + ^l``, ``cell b (i + ^ci)``), rewrite_tac[cell_def, GSYM WORD_ADD_ASSOC, word_add_n2w, LEFT_ADD_DISTRIB] >> EVAL_TAC)] end)
-  (List.tabulate (13, fn i => i + 1))));
+  (List.tabulate (20, fn i => i + 1))));
 val cell_shl = prove(``b + (n2w u << 3) = cell b u``, rewrite_tac[cell_def, shl3]);
 val cell_add = prove(``cell b i + n2w (8 * j) = cell b (i + j)``, rewrite_tac[cell_def, GSYM WORD_ADD_ASSOC, word_add_n2w, LEFT_ADD_DISTRIB]);
 val cell_inj = prove(``i < 2 ** 61 /\ j < 2 ** 61 ==> (cell b i = cell b j <=> i = j)``,
@@ -265,27 +295,27 @@ val cell_48 = prove(``k + 48w + n2w (8 * q) = cell k (q + 6)``,
   rewrite_tac[cell_def, GSYM WORD_ADD_ASSOC, word_add_n2w, LEFT_ADD_DISTRIB] >> simp[]);
 val cell_eq16 = prove(``i < 2 ** 61 ==> (cell b i = b + 16w <=> i = 2)``,
   strip_tac >> `b + 16w = cell b 2` by simp[cell_def] >> simp[cell_inj]);
-val call_cmd_ok_g = Q.GENL [`t`, `b`, `p`, `wl`] call_cmd_ok;
+val call_cmd_ok_g = Q.GENL [`t`, `b`, `p`, `wl`] (Q.INST [`ilen` |-> `4294967295`] call_cmd_ok);
 val emit_tm = ``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code /\
    cell k 0 IN s.memaddrs /\ cell k 1 IN s.memaddrs /\ cell k 5 IN s.memaddrs /\
    s.memory (cell k 0) = Word b /\ s.memory (cell k 1) = Word (n2w room) /\ s.memory (cell k 5) = Word (n2w (LENGTH wl)) /\
-   (!j. j < 8 ==> cell k (6 + j) IN s.memaddrs /\ s.memory (cell k (6 + j)) = Word (w2w (EL j (oc :: args)))) /\ LENGTH args = 7 /\
+   (!j. j < 15 ==> cell k (6 + j) IN s.memaddrs /\ s.memory (cell k (6 + j)) = Word (w2w (EL j (oc :: args)))) /\ LENGTH args = 14 /\
    (!q. q < LENGTH wl ==> s.memory (cell b q) = Word (w2w (EL q wl))) /\ 5 <= LENGTH wl /\ w2n (EL 2 wl) + 1 < 2 ** 32 /\
-   LENGTH wl <= room /\ room < 2 ** 58 /\ (!q. q < room ==> cell b q IN s.memaddrs) /\ (!q j. q < room /\ j < 14 ==> cell b q <> cell k j) /\ 2 < s.clock ==>
+   LENGTH wl <= room /\ room < 2 ** 58 /\ (!q. q < room ==> cell b q IN s.memaddrs) /\ (!q j. q < room /\ j < 21 ==> cell b q <> cell k j) /\ 2 < s.clock ==>
    ?r ck M'. evaluate (emit_body, s) = (SOME (Return (ValWord r)), s with <|locals := FEMPTY; clock := ck; memory := M'|>) /\
-     if 0 < csz (w2w oc) /\ cvalid oc args /\ LENGTH wl + csz (w2w oc) <= room then
+     if 0 < csz (w2w oc) /\ cvalid 4294967295 oc args /\ LENGTH wl + csz (w2w oc) <= room then
        r = 0w /\
        (!q. q < LENGTH wl + csz (w2w oc) ==>
               M' (cell b q) = Word (w2w (EL q (LUPDATE (EL 2 wl + 1w) 2 wl ++ TAKE (csz (w2w oc)) (oc :: args))))) /\
        M' (cell k 5) = Word (n2w (LENGTH wl + csz (w2w oc))) /\
        (!x. x <> cell k 5 /\ (!q. q < room ==> x <> cell b q) ==> M' x = s.memory x)
      else r <> 0w /\ M' = s.memory``;
-val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2)``,
+val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15)``,
   rw[csz_def] >> fs w2w_lemmas);
 val w2w_inc = prove(``w2n (x:word32) + 1 < 2 ** 32 ==> (w2w x : word64) + 1w = w2w (x + 1w)``,
   Cases_on `x` >> fs[w2w_def, word_add_n2w]);
 fun inst_room (g as (asl, w)) =
-  let val qs = List.tabulate (8, fn j => ``LENGTH (wl : word32 list) + ^(numSyntax.term_of_int j)``)
+  let val qs = List.tabulate (15, fn j => ``LENGTH (wl : word32 list) + ^(numSyntax.term_of_int j)``)
       fun isq a = (let val (v, b) = dest_forall a val (h, _) = dest_imp b in fst (dest_var v) = "q" andalso
                      can (match_term ``(q:num) < room``) h end) handle _ => false
       val ds = filter isq asl
@@ -293,9 +323,9 @@ fun inst_room (g as (asl, w)) =
 fun inst_neq (g as (asl, w)) =
   let val n = ``LENGTH (wl : word32 list)``
       fun c i = ``cell b (^n + ^(numSyntax.term_of_int i))``
-      val pairs = List.concat (List.tabulate (8, fn i => List.tabulate (i, fn j => (j, i))))
+      val pairs = List.concat (List.tabulate (15, fn i => List.tabulate (i, fn j => (j, i))))
   in (map_every (fn (i, j) => TRY (`^(c i) <> ^(c j)` by (simp[cell_inj] >> decide_tac))) pairs >>
-      map_every (fn i => TRY (`^(c i) <> b + 16w` by (simp[cell_eq16] >> decide_tac))) (List.tabulate (8, I))) g end;
+      map_every (fn i => TRY (`^(c i) <> b + 16w` by (simp[cell_eq16] >> decide_tac))) (List.tabulate (15, I))) g end;
 val ess = pss2 @ [cell_lit, cell_shl, cell_add, cell_0, dec_clock_def, csz_mod, mem_store_def, mem_stores_def, flatten_def, lo_n2w, ls_n2w, neg_sub];
 fun okcall_tac (g as (asl, w)) =
   let val tm = find_term is_call w
@@ -306,18 +336,18 @@ fun okcall_tac (g as (asl, w)) =
   in (mp_tac th >> impl_tac >- (fs[wcells_def, cell_48] >> fs (pss2 @ [cell_lit, csz_le]) >> rpt strip_tac >> fs[]) >>
       strip_tac >> pop_assum (fn th => once_rewrite_tac [th])) g end;
 val cell_eq16' = prove(``i < 2 ** 61 ==> (b + 16w = cell b i <=> i = 2)``, metis_tac[cell_eq16]);
-val qs8 : term quotation list = [`2`] @ List.tabulate (8, fn j => [QUOTE ("LENGTH (wl : word32 list) + " ^ Int.toString j)]);
+val qs8 : term quotation list = [`2`] @ List.tabulate (15, fn j => [QUOTE ("LENGTH (wl : word32 list) + " ^ Int.toString j)]);
 val close_tac =
   conj_tac
   >- (rpt strip_tac >>
-      `q < 2 ** 61 /\ LENGTH wl + 8 < 2 ** 61 /\ q < room` by fs[] >>
+      `q < 2 ** 61 /\ LENGTH wl + 15 < 2 ** 61 /\ q < room` by fs[] >>
       `k + 40w <> cell b q` by metis_tac[] >>
       `b + 16w = cell b q <=> q = 2` by (irule cell_eq16' >> fs[]) >>
-      `!j. j < 8 ==> (cell b (LENGTH wl + j) = cell b q <=> LENGTH wl + j = q)` by (rpt strip_tac >> irule cell_inj >> fs[]) >>
+      `!j. j < 15 ==> (cell b (LENGTH wl + j) = cell b q <=> LENGTH wl + j = q)` by (rpt strip_tac >> irule cell_inj >> fs[]) >>
       `cell b (LENGTH wl) = cell b q <=> LENGTH wl = q` by (irule cell_inj >> fs[]) >>
       Cases_on `q < LENGTH wl`
       >- (simp[APPLY_UPDATE_THM, rich_listTheory.EL_APPEND1, EL_LUPDATE] >> rw[] >> fs[])
-      >> `?j. q = LENGTH wl + j /\ (j = 0 \/ j = 1 \/ j = 2 \/ j = 3 \/ j = 4 \/ j = 5 \/ j = 6 \/ j = 7)` by (qexists_tac `q - LENGTH wl` >> decide_tac) >>
+      >> `?j. q = LENGTH wl + j /\ (j = 0 \/ j = 1 \/ j = 2 \/ j = 3 \/ j = 4 \/ j = 5 \/ j = 6 \/ j = 7 \/ j = 8 \/ j = 9 \/ j = 10 \/ j = 11 \/ j = 12 \/ j = 13 \/ j = 14)` by (qexists_tac `q - LENGTH wl` >> decide_tac) >>
       rw[] >> fs[APPLY_UPDATE_THM, rich_listTheory.EL_APPEND2, EL_TAKE] >> EVAL_TAC)
   >> rpt strip_tac >>
      qpat_x_assum `!q. q < room ==> x <> _` (fn th => map_every (fn q => TRY (mp_tac (Q.SPEC q th) >> impl_tac >- decide_tac >> strip_tac)) qs8) >>
@@ -326,15 +356,15 @@ val junk16 = (qpat_x_assum `cell b (LENGTH wl + 2) = b + 16w` mp_tac >>
               `LENGTH wl + 2 < 2 ** 61` by fs[] >> simp[cell_eq16] >> strip_tac >> fs[] >> NO_TAC);
 val emit_thm = prove(emit_tm,
   (strip_tac >> simp[emit_body_def] >>
-  qpat_assum `!j. j < 8 ==> _` (fn th => map_every (fn j => assume_tac (SIMP_RULE (srw_ss()) [] (Q.SPEC j th))) [`0`,`1`,`2`,`3`,`4`,`5`,`6`,`7`]) >>
+  qpat_assum `!j. j < 15 ==> _` (fn th => map_every (fn j => assume_tac (SIMP_RULE (srw_ss()) [] (Q.SPEC [QUOTE (Int.toString j)] th))) (List.tabulate (15, I))) >>
   qpat_assum `!q. q < LENGTH wl ==> _` (fn th => assume_tac (SIMP_RULE (srw_ss()) [] (Q.SPEC `2` th))) >>
-  qpat_assum `!q j. _ ==> cell b q <> cell k j` (fn th => map_every (fn j => assume_tac (Q.GEN `q` (SIMP_RULE (srw_ss()) [] (Q.SPECL [`q`, j] th)))) [`0`,`1`,`2`,`3`,`4`,`5`,`6`,`7`,`8`,`9`,`10`,`11`,`12`,`13`]) >>
+  qpat_assum `!q j. _ ==> cell b q <> cell k j` (fn th => map_every (fn j => assume_tac (Q.GEN `q` (SIMP_RULE (srw_ss()) [] (Q.SPECL [`q`, [QUOTE (Int.toString j)]] th)))) (List.tabulate (21, I))) >>
   fs[cell_lit, cell_0] >>
   Cases_on `csz (w2w oc) = 0` >- (rpt (CHANGED_TAC (fs ess) ORELSE IF_CASES_TAC ORELSE call_tac2 [call_csize] ess) >> fs[panSemTheory.state_component_equality]) >>
   rpt (CHANGED_TAC (fs ess) ORELSE call_tac2 [call_csize] ess) >> okcall_tac >> drule csz_cases >> strip_tac >> fs[] >>
   `w2w (EL 2 wl) + 1w = (w2w (EL 2 wl + 1w) : word64)` by (irule w2w_inc >> fs[]) >>
   `b + 16w IN s.memaddrs` by (qpat_x_assum `!q. q < room ==> cell b q IN _` (qspec_then `2` mp_tac) >> simp[cell_lit]) >>
-  (Cases_on `cvalid oc args /\ LENGTH wl + csz (w2w oc) <= room`
+  (Cases_on `cvalid 4294967295 oc args /\ LENGTH wl + csz (w2w oc) <= room`
    >| [fs[] >> inst_room >> inst_neq >> rpt (CHANGED_TAC (fs (ess @ [APPLY_UPDATE_THM])) ORELSE IF_CASES_TAC) >>
        fs[panSemTheory.state_component_equality, word_add_n2w],
        fs[] >> rpt (CHANGED_TAC (fs ess) ORELSE IF_CASES_TAC) >> fs[panSemTheory.state_component_equality]])) >>
@@ -362,6 +392,15 @@ val dc1_def = Define `
              else NONE
          | _ => NONE)
       else if op = 4w then (case ws of m :: ws => if w2n m <= 1 then SOME (Blend (w2n m), ws) else NONE | _ => NONE)
+      else if op = 5w then
+        (case ws of
+           off :: iw :: ih :: st :: dx0 :: dy0 :: dx1 :: dy1 :: sx0 :: sy0 :: sx1 :: sy1 :: f :: opa :: ws =>
+             if image_ok (w2n iw) (w2n ih) (w2n st) (w2n dx0) (w2n dy0) (w2n dx1) (w2n dy1) (w2n sx0) (w2n sy0) (w2n sx1) (w2n sy1)
+                  (w2n f) (w2n opa) then
+               SOME (Image (w2n off) (w2n iw) (w2n ih) (w2n st) (w2n dx0) (w2n dy0) (w2n dx1) (w2n dy1)
+                       (w2n sx0) (w2n sy0) (w2n sx1) (w2n sy1) (w2n f) (w2n opa), ws)
+             else NONE
+         | _ => NONE)
       else NONE`;
 val dcmds_dc1 = prove(``dcmds (SUC n) ws = case dc1 ws of NONE => NONE | SOME (c, rest) => OPTION_MAP (CONS c) (dcmds n rest)``,
   simp[dcmds_def, dc1_def] >> BasicProvers.EVERY_CASE_TAC >> fs[]);
@@ -373,10 +412,10 @@ val dcmds_app = prove(``!n ws cs m vs ds. dcmds n ws = SOME cs /\ dcmds m vs = S
   rpt gen_tac >> simp[dcmds_dc1, ADD_CLAUSES] >> Cases_on `dc1 ws` >> simp[] >> rename1 `dc1 ws = SOME p` >> Cases_on `p` >> simp[] >>
   strip_tac >> drule dc1_app >> simp[] >> disch_then kall_tac >> rw[] >> res_tac >> fs[] >> metis_tac[arithmeticTheory.ADD_COMM]);
 val dcmds1 = REWRITE_RULE [GSYM arithmeticTheory.ONE] (Q.SPEC `0` (CONJUNCT2 dcmds_def));
-val dcmds_one = prove(``0 < csz (w2w oc) /\ LENGTH args = 7 /\ cvalid oc args ==> ?c. dcmds (SUC 0) (TAKE (csz (w2w oc)) (oc :: args)) = SOME [c]``,
+val dcmds_one = prove(``0 < csz (w2w oc) /\ LENGTH args = 14 /\ cvalid ilen oc args ==> ?c. dcmds (SUC 0) (TAKE (csz (w2w oc)) (oc :: args)) = SOME [c]``,
   strip_tac >> `csz (w2w oc) <> 0` by decide_tac >> drule csz_cases >> strip_tac >> fs[LENGTH_EQ_NUM_compute] >> rw[] >>
-  fs[cvalid_def, dcmds1, dcmds_def, max_side_def, max_fixed_def]);
-val emit_decode = prove(``decode wl = SOME (w, h, cs) /\ 0 < csz (w2w oc) /\ LENGTH args = 7 /\ cvalid oc args /\ w2n (EL 2 wl) + 1 < 2 ** 32 ==>
+  fs[cvalid_def, dcmds1, dcmds_def, max_side_def, max_fixed_def, image_ok_def]);
+val emit_decode = prove(``decode wl = SOME (w, h, cs) /\ 0 < csz (w2w oc) /\ LENGTH args = 14 /\ cvalid ilen oc args /\ w2n (EL 2 wl) + 1 < 2 ** 32 ==>
    ?c. decode (LUPDATE (EL 2 wl + 1w) 2 wl ++ TAKE (csz (w2w oc)) (oc :: args)) = SOME (w, h, cs ++ [c])``,
   strip_tac >> drule_all dcmds_one >> strip_tac >> qexists_tac `c` >>
   qpat_x_assum `decode _ = _` mp_tac >> once_rewrite_tac[decode_alt] >>

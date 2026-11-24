@@ -36,8 +36,16 @@ A command buffer is FahrGPU words, the same in every language:
 | `2, x0, y0, x1, y1, colour` | A rectangle, pixel coordinates, `x0 <= x < x1`, `y0 <= y < y1` |
 | `3, x0, y0, x1, y1, x2, y2, colour` | A triangle, fixed-point vertices, either winding |
 | `4, mode` | The blend mode for the commands after it: 0 replace, 1 source-over |
+| `5, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity` | An image: the `iw` x `ih` pixels at word `off` of the sources buffer, row `y` at `off + y * stride`; its source rect `sx0 <= x < sx1`, `sy0 <= y < sy1` drawn over the pixels `dx0 <= x < dx1`, `dy0 <= y < dy1` |
 
-Later: images sampled from a buffer (nearest, then bilinear in integers), gradients, clipping rectangles, text from glyph atlases. A
+**Images** live in a sources buffer of premultiplied words, bound to the dispatch beside the command buffer and uploaded once, so a
+frame's commands stay small. A destination pixel's centre maps into the source rect in 1/256 source pixels; nearest takes the pixel
+it falls in, bilinear mixes the four nearest with weights in 256ths, rounded to nearest, and both clamp to the source rect, so an
+atlas cell never bleeds into its neighbours. The sample is scaled by `opacity / 255`, a colour channel above alpha is read as alpha
+(so any source words give a premultiplied colour), and it is painted in the current blend mode as a rectangle's colour is. The kernel
+cannot know a buffer's length, so the checker is given the sources' length and refuses an image that reaches past it.
+
+Later: gradients, clipping rectangles, text from glyph atlases. A
 command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
 dispatch, so the kernel never sees one.
 

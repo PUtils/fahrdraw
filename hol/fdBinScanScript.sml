@@ -100,7 +100,7 @@ val scan_iter = prove(``^iter_hyps ==>
       FLOOKUP lc «pc» = SOME (ValWord (n2w (pc + LENGTH (enc h)))) /\
       FLOOKUP lc «i» = SOME (ValWord (n2w (i + 1))) /\ !x. x <> «pc» /\ x <> «i» ==> FLOOKUP lc x = FLOOKUP t.locals x``,
   strip_tac >>
-  `0 < LENGTH (enc h) /\ LENGTH (enc h) <= 8` by (Cases_on `h` >> simp[enc_def]) >>
+  `0 < LENGTH (enc h) /\ LENGTH (enc h) <= 15` by (Cases_on `h` >> simp[enc_def]) >>
   `pc < LENGTH wl /\ pc < 4294967296 /\ cur < 2 ** 64 /\ room < 2 ** 64` by fs[] >>
   `!j. j < LENGTH (enc h) ==> cell b pc + n2w (8 * j) IN t.memaddrs /\ t.memory (cell b pc + n2w (8 * j)) = Word (w2w (EL j (enc h)))` by
      (rpt gen_tac >> strip_tac >> rewrite_tac[cell_add, cell_def] >>

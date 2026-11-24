@@ -12,14 +12,16 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 1w) = (x = 1w)``,
   ``((w2w (x:word32) : word64) = 2w) = (x = 2w)``,
   ``((w2w (x:word32) : word64) = 3w) = (x = 3w)``,
-  ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``];
+  ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``,
+  ``((w2w (x:word32) : word64) = 5w) = (x = 5w)``];
 val ptouch_def = Define `
   ptouch lx hx ly hy (Clear c) = T /\
   ptouch lx hx ly hy (Blend m) = T /\
   ptouch lx hx ly hy (Rect x0 y0 x1 y1 c) = (x0 < hx /\ lx < x1 /\ y0 < hy /\ ly < y1) /\
   ptouch lx hx ly hy (Tri x0 y0 x1 y1 x2 y2 c) =
     (MIN x0 (MIN x1 x2) <= 16 * hx - 8 /\ 16 * lx + 8 <= MAX x0 (MAX x1 x2) /\
-     MIN y0 (MIN y1 y2) <= 16 * hy - 8 /\ 16 * ly + 8 <= MAX y0 (MAX y1 y2))`;
+     MIN y0 (MIN y1 y2) <= 16 * hy - 8 /\ 16 * ly + 8 <= MAX y0 (MAX y1 y2)) /\
+  ptouch lx hx ly hy (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) = (dx0 < hx /\ lx < dx1 /\ dy0 < hy /\ ly < dy1)`;
 val touches_ptouch = prove(``0 < ts ==> touches ts tx ty c = ptouch (tx * ts) (tx * ts + ts) (ty * ts) (ty * ts + ts) c``,
   strip_tac >> Cases_on `c` >> simp[touches_def, ptouch_def, RIGHT_ADD_DISTRIB] >>
   `16 * (tx * ts + ts - 1) + 8 = 16 * (tx * ts + ts) - 8 /\ 16 * (ty * ts + ts - 1) + 8 = 16 * (ty * ts + ts) - 8` by
@@ -85,8 +87,8 @@ val tch_correct = prove(``s.locals = FEMPTY |+ («a», ValWord a) |+ («op», Va
    (!j. j < LENGTH (enc c) ==> a + n2w (8 * j) IN s.memaddrs /\ s.memory (a + n2w (8 * j)) = Word (w2w (EL j (enc c)))) /\
    1 <= hx /\ 1 <= hy /\ hx < 4294967296 /\ hy < 4294967296 /\ lx < 4294967296 /\ ly < 4294967296 ==>
    ?ck. s.clock - 4 <= ck /\ evaluate (tch_body, s) = (SOME (Return (ValWord (if ptouch lx hx ly hy c then 1w else 0w))), s with <|locals := FEMPTY; clock := ck|>)``,
-  strip_tac >> Cases_on `c` >> fs[enc_def, cmd_ok_def] >>
-  map_every (fn j => TRY (qpat_assum `!j. j < _ ==> _` (qspec_then [QUOTE (Int.toString j)] (assume_tac o SIMP_RULE (srw_ss()) [])))) [0,1,2,3,4,5,6,7] >>
+  strip_tac >> Cases_on `c` >> fs[enc_def, cmd_ok_def, image_ok_def, max_side_def] >>
+  map_every (fn j => TRY (qpat_assum `!j. j < _ ==> _` (qspec_then [QUOTE (Int.toString j)] (assume_tac o SIMP_RULE (srw_ss()) [])))) (List.tabulate (15, I)) >>
   `!x. x < 32768 ==> (w2w (n2w x : word32) : word64) = n2w x` by simp[w2w_small] >>
   `!x. x <= 2048 ==> (w2w (n2w x : word32) : word64) = n2w x` by simp[w2w_small] >>
   fs[] >>
