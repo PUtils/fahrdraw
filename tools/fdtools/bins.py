@@ -4,6 +4,7 @@ A tile is T x T pixels, T from 1 to MAX_SIDE; the image's tiles are tw = ceil(W 
 row. A command can touch a tile when:
   clear, blend   always (a blend changes the mode every later command paints with);
   rectangle      its pixels x0 <= x < x1, y0 <= y < y1 meet the tile's;
+  image          its destination rect's pixels meet the tile's, as a rectangle's;
   triangle       its bounding box, in 1/16 pixel, meets the tile's pixel centres, 16 x + 8 for the tile's pixels x, and the same in y.
 A triangle covers only pixel centres inside its bounding box, so a command that cannot touch a tile leaves its pixels as they were.
 
@@ -12,7 +13,7 @@ The bins buffer, 32-bit words:
   off[0] ... off[tw*th]   where each tile's list starts, as an index into this buffer; tile t's list is words off[t] to off[t+1]
   the lists               each entry the word offset in the command buffer of a command that can touch the tile, in command order
 """
-from .commands import CLEAR, RECT, TRI, BLEND, SIZE, MAX_SIDE, check
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, SIZE, MAX_SIDE, check
 
 HEAD = 4
 
@@ -20,18 +21,18 @@ HEAD = 4
 def touches(T, tx, ty, op, args):
     if op in (CLEAR, BLEND): return True
     lo_x, hi_x, lo_y, hi_y = tx * T, (tx + 1) * T, ty * T, (ty + 1) * T      # the tile's pixels: lo <= x < hi
-    if op == RECT:
-        x0, y0, x1, y1 = args[:4]
+    if op in (RECT, IMAGE):
+        x0, y0, x1, y1 = args[:4] if op == RECT else args[4:8]
         return x0 < hi_x and lo_x < x1 and y0 < hi_y and lo_y < y1
     xs, ys = args[0:6:2], args[1:6:2]
     return (min(xs) <= 16 * (hi_x - 1) + 8 and 16 * lo_x + 8 <= max(xs) and
             min(ys) <= 16 * (hi_y - 1) + 8 and 16 * lo_y + 8 <= max(ys))
 
 
-def bins(words, T):
-    """The bins buffer for a checked command buffer and tile size T."""
+def bins(words, T, ilen=None):
+    """The bins buffer for a checked command buffer and tile size T; the sources' length matters only to the check."""
     if not (0 < T <= MAX_SIDE): raise ValueError('tile size %d' % T)
-    w, h, cmds = check(words)
+    w, h, cmds = check(words, 1 << 32 if ilen is None else ilen)
     tw, th = (w + T - 1) // T, (h + T - 1) // T
     at, pc = [], 5
     for c in cmds:

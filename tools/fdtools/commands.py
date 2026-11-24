@@ -6,6 +6,10 @@ A command buffer is:  MAGIC, VERSION, count, width, height,  then count commands
     2 x0 y0 x1 y1 colour              rectangle, pixel coordinates: x0 <= x < x1, y0 <= y < y1
     3 x0 y0 x1 y1 x2 y2 colour        triangle, fixed-point vertices (1/16 pixel), either winding
     4 mode                            blend mode for the commands after it: 0 replace, 1 source-over
+    5 off iw ih stride dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 filter opacity
+                                      an image: the iw x ih pixels at off in the sources buffer, row y at off + y * stride, its
+                                      source rect sx0 <= x < sx1, sy0 <= y < sy1 drawn over the pixels dx0 <= x < dx1, dy0 <= y < dy1,
+                                      sampled at pixel centres, nearest (filter 0) or bilinear (1), scaled by opacity / 255
 
 The width and height are in the header because a FahrGPU kernel cannot read a dispatch's bounds; the only bound is count, which drives
 the kernel's loop. The checker's limits keep every value the kernel computes inside 32 bits, so the kernel and the specification agree.
@@ -18,9 +22,10 @@ MAX_SIDE = 2048             # pixels; so every fixed-point coordinate is below 2
 SUB = 16                    # fixed-point steps per pixel
 MAX_FIXED = MAX_SIDE * SUB  # vertices are 0 <= v < MAX_FIXED
 
-CLEAR, RECT, TRI, BLEND = 1, 2, 3, 4
-SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2}
+CLEAR, RECT, TRI, BLEND, IMAGE = 1, 2, 3, 4, 5
+SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15}
 REPLACE, OVER = 0, 1
+NEAREST, BILINEAR = 0, 1
 
 
 def rgba(r, g, b, a=255):
@@ -35,8 +40,9 @@ def premultiplied(c):
 
 
 def encode(width, height, cmds):
-    """cmds: tuples ('clear', colour), ('rect', x0, y0, x1, y1, colour), ('tri', x0, y0, x1, y1, x2, y2, colour), ('blend', mode)."""
-    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND}
+    """cmds: tuples ('clear', colour), ('rect', x0, y0, x1, y1, colour), ('tri', x0, y0, x1, y1, x2, y2, colour), ('blend', mode),
+    ('image', off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity)."""
+    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE}
     words = [MAGIC, VERSION, len(cmds), width, height]
     for c in cmds:
         words += [ops[c[0]]] + list(c[1:])
@@ -47,8 +53,18 @@ class Refused(Exception):
     pass
 
 
-def check(words):
-    """The checker: the commands, if the buffer is one the kernel may run; otherwise Refused, with why."""
+def image_ok(args, ilen):
+    """Whether an image command's words are valid against a sources buffer of ilen words: a nonempty image of at most MAX_SIDE a side
+    inside the sources, a nonempty source rect inside the image, a destination rect inside the largest image, a filter, an opacity."""
+    off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filt, opa = args
+    return (0 < iw <= MAX_SIDE and 0 < ih <= MAX_SIDE and iw <= stride <= MAX_SIDE and off + (ih - 1) * stride + iw <= ilen and
+            all(0 <= v <= MAX_SIDE for v in (dx0, dy0, dx1, dy1)) and sx0 < sx1 <= iw and sy0 < sy1 <= ih and
+            filt in (NEAREST, BILINEAR) and opa <= 255)
+
+
+def check(words, ilen=0):
+    """The checker: the commands, if the buffer is one the kernel may run with a sources buffer of ilen words; otherwise Refused, with
+    why."""
     if len(words) < HEADER or words[0] != MAGIC or words[1] != VERSION:
         raise Refused('header')
     count, w, h = words[2], words[3], words[4]
@@ -67,6 +83,8 @@ def check(words):
             raise Refused('triangle')
         if op == BLEND and args[0] not in (REPLACE, OVER):
             raise Refused('blend mode')
+        if op == IMAGE and not image_ok(args, ilen):
+            raise Refused('image')
         cmds.append((op,) + tuple(args))
         pc += SIZE[op]
     if pc != len(words):

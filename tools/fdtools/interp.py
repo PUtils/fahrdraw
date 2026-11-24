@@ -17,12 +17,13 @@ VM = os.path.join(ROOT, 'build', 'fdinterp')
 GS = 64
 
 
-def layout(words, img, body=None, extra=None, bound=None):
-    """One harness line for a dispatch of the raster kernel: the command buffer, then the image, then any extra buffers; the one
-    bound the command count unless given."""
+def layout(words, img, body=None, extra=None, bound=None, src=None):
+    """One harness line for a dispatch of the raster kernel: the command buffer, the image, the sources (one word if none), then any
+    extra buffers; the one bound the command count unless given."""
     body = body or kernel.raster()
-    w, h, cmds = check(words)
-    bufs = [list(words), list(img)] + [list(x) for x in (extra or [])]
+    src = list(src) if src else [0]
+    w, h, cmds = check(words, len(src))
+    bufs = [list(words), list(img), src] + [list(x) for x in (extra or [])]
     kw = kernel.words(body)
     nr = max(regs_of(body, set()) | {-1}) + 1
     ng = (w * h + GS - 1) // GS
@@ -33,7 +34,7 @@ def layout(words, img, body=None, extra=None, bound=None):
 
 
 def run(jobs, body=None):
-    """jobs: (words, image) pairs, or (words, image, extra buffers, bound). The images the interpreter leaves, in order; None for a
+    """jobs: (words, image) pairs, or (words, image, extra buffers, bound, sources). The images the interpreter leaves, in order; None for a
     dispatch the loader or prep refused."""
     lines, wheres = [], []
     for job in jobs:

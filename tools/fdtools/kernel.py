@@ -12,7 +12,7 @@ ADD, SUB, MUL, UDIV, UREM, AND, OR, SHL, SHR, EQ, NE, ULT, SLT, ULE, SLE = 0, 1,
 BINOP = ['IAdd', 'ISub', 'IMul', 'UDiv', 'SDiv', 'URem', 'SRem', 'IAnd', 'IOr', 'IXor', 'IShl', 'UShr', 'SShr',
          'IEq', 'INe', 'ULt', 'SLt', 'ULe', 'SLe']
 
-CMDS, IMAGE = ('Buf', 0), ('Buf', 1)
+CMDS, IMAGE, SRCS = ('Buf', 0), ('Buf', 1), ('Buf', 2)
 SKIP = ('Skip',)
 
 
@@ -83,6 +83,40 @@ def raster(named=False):
                       paint))),
               set_('pc', b(ADD, R['pc'], c(8))))
 
+    # An image: inside its destination rect, the source sampled at the pixel's centre (nearest or bilinear, clamped to the source
+    # rect), scaled by the opacity, each colour channel above alpha read as alpha, then painted as a rectangle's colour is.
+    def coord(d0, d1, s0, s1, p):
+        return b(ADD, b(MUL, c(256), R[s0]),
+                 b(UDIV, b(MUL, b(MUL, c(256), b(ADD, b(MUL, c(2), b(SUB, R[p], R[d0])), c(1))), b(SUB, R[s1], R[s0])),
+                   b(MUL, c(2), b(SUB, R[d1], R[d0]))))
+    def taps(u, s0, s1, i0, i1, f):
+        return seq(iff(b(ULT, R[u], b(ADD, b(MUL, c(256), R[s0]), c(128))), seq(set_(i0, R[s0]), set_(f, c(0))),
+                       seq(set_(i0, b(UDIV, b(SUB, R[u], c(128)), c(256))), set_(f, b(UREM, b(SUB, R[u], c(128)), c(256))))),
+                   iff(b(ULT, b(ADD, R[i0], c(1)), R[s1]), set_(i1, b(ADD, R[i0], c(1))), set_(i1, R[i0])))
+    def at(x, y): return b(ADD, R['off'], b(ADD, b(MUL, R[y], R['stride']), R[x]))
+    def mix(i):
+        return b(UDIV, b(ADD, b(ADD, b(ADD, b(ADD, b(MUL, chan(R['t00'], i), b(MUL, b(SUB, c(256), R['fx']), b(SUB, c(256), R['fy']))),
+                                                b(MUL, chan(R['t10'], i), b(MUL, R['fx'], b(SUB, c(256), R['fy'])))),
+                                          b(MUL, chan(R['t01'], i), b(MUL, b(SUB, c(256), R['fx']), R['fy']))),
+                                    b(MUL, chan(R['t11'], i), b(MUL, R['fx'], R['fy']))), c(32768)), c(65536))
+    bilinear = seq(taps('u', 'sx0', 'sx1', 'ix0', 'ix1', 'fx'), taps('v', 'sy0', 'sy1', 'iy0', 'iy1', 'fy'),
+                   load('t00', SRCS, at('ix0', 'iy0')), load('t10', SRCS, at('ix1', 'iy0')),
+                   load('t01', SRCS, at('ix0', 'iy1')), load('t11', SRCS, at('ix1', 'iy1')),
+                   *[set_('c%d' % i, mix(i)) for i in range(4)])
+    nearest = seq(load('t00', SRCS, b(ADD, R['off'], b(ADD, b(MUL, b(UDIV, R['v'], c(256)), R['stride']), b(UDIV, R['u'], c(256))))),
+                  *[set_('c%d' % i, chan(R['t00'], i)) for i in range(4)])
+    image = seq(arg('off', 1), arg('stride', 4), arg('x0', 5), arg('y0', 6), arg('x1', 7), arg('y1', 8),
+                arg('sx0', 9), arg('sy0', 10), arg('sx1', 11), arg('sy1', 12), arg('filt', 13), arg('opa', 14),
+                iff(b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], R['x1'])),
+                         b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], R['y1']))), seq(
+                    set_('u', coord('x0', 'x1', 'sx0', 'sx1', 'px')), set_('v', coord('y0', 'y1', 'sy0', 'sy1', 'py')),
+                    iff(b(EQ, R['filt'], c(1)), bilinear, nearest),
+                    *[set_('c%d' % i, b(UDIV, b(ADD, b(MUL, R['c%d' % i], R['opa']), c(127)), c(255))) for i in range(4)],
+                    *[iff(b(ULT, R['c3'], R['c%d' % i]), set_('c%d' % i, R['c3'])) for i in range(3)],
+                    set_('col', b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))),
+                    paint)),
+                set_('pc', b(ADD, R['pc'], c(15))))
+
     clear = seq(arg('col', 1), set_('p', R['col']), set_('pc', b(ADD, R['pc'], c(2))))
     blend = seq(arg('mode', 1), set_('pc', b(ADD, R['pc'], c(2))))
 
@@ -90,9 +124,11 @@ def raster(named=False):
                iff(b(EQ, R['op'], c(1)), clear,
                    iff(b(EQ, R['op'], c(2)), rect,
                        iff(b(EQ, R['op'], c(3)), tri,
-                           iff(b(EQ, R['op'], c(4)), blend)))))
+                           iff(b(EQ, R['op'], c(4)), blend,
+                               iff(b(EQ, R['op'], c(5)), image))))))
 
-    parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, step=step)
+    parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
+                 image=image, step=step)
     body = seq(set_('t', ('GlobalId',)),
                load('w', CMDS, c(3)), load('h', CMDS, c(4)),
                iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
@@ -106,12 +142,12 @@ def raster(named=False):
     return body
 
 
-BINS = ('Buf', 2)
+BINS = ('Buf', 3)
 
 
 def tiled(named=False):
     """The tiled kernel: one thread per pixel, as raster, but it runs only the commands its tile's list names (fdtools.bins), in a
-    loop bounded by the dispatch's one bound, the longest list. Buffer 0 the commands, 1 the image, 2 the bins. Its step is raster's,
+    loop bounded by the dispatch's one bound, the longest list. Buffer 0 the commands, 1 the image, 2 the sources, 3 the bins. Its step is raster's,
     the same statement, so what is proved of one command holds of both."""
     _, parts, regs = raster(named=True)
     R = Regs()
@@ -196,14 +232,14 @@ def hol_s(s, ind=0, names=()):
     raise ValueError(k)
 
 
-ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'step']
+ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'bilinear', 'nearest', 'image', 'step']
 
 
 def hol_theory():
     """The kernel as a HOL theory: each named part a definition, the bigger ones naming the smaller, and the registers listed."""
     body, parts, regs = raster(named=True)
     out = ["(* fahrdraw's raster kernel, as statements of FahrGPU's definition: one thread per pixel, running every command of the command",
-           "   buffer (buffer 0) over its pixel of the image (buffer 1). Generated by `tools/fahrdraw kernel --hol` from tools/fdtools/kernel.py,",
+           "   buffer (buffer 0) over its pixel of the image (buffer 1), reading images from the sources (buffer 2). Generated by `tools/fahrdraw kernel --hol` from tools/fdtools/kernel.py,",
            "   the one source of the kernel, which also writes its loader words to kernel/raster.fgk. Its parts are named so that each is proved",
            "   on its own. The registers: " + ', '.join('%s %d' % (n, r) for n, r in sorted(regs.items(), key=lambda x: x[1])) + '. *)',
            'Theory fdKernel', 'Ancestors', '  gpuMachine', '']
@@ -218,7 +254,7 @@ def hol_theory():
     tbody, tparts, tregs = tiled(named=True)
     tnamed = [('rk_' + n, tparts[n]) for n in ORDER]
     new = sorted(((n, r) for n, r in tregs.items() if n not in regs), key=lambda x: x[1])
-    out += ['(* The tiled kernel: raster\'s step over only the commands its tile\'s list names (buffer 2, the bins). Its further registers: ' +
+    out += ['(* The tiled kernel: raster\'s step over only the commands its tile\'s list names (buffer 3, the bins). Its further registers: ' +
             ', '.join('%s %d' % (n, r) for n, r in new) + '. *)',
             'Definition tiled_def:', '  tiled =', '  ' + hol_s(tbody, 1, tnamed), 'End', '',
             'Definition tiled_kernel_def:', '  tiled_kernel = <| body := tiled ; shared := 0 |>', 'End', '']
