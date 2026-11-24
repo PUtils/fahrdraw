@@ -50,9 +50,7 @@ def coord(d0, d1, s0, s1, p):
 def taps(u, s0, s1):
     """The two source pixels a bilinear sample at u (1/256 pixels) mixes, and the second's weight in 256ths, clamped to the source
     rect: a pixel's centre is at 256 i + 128, so before the first centre and after the last the edge pixel is read alone."""
-    if u < 256 * s0 + 128:
-        return s0, s0, 0
-    i, f = (u - 128) // 256, (u - 128) % 256
+    i, f = (s0, 0) if u < 256 * s0 + 128 else ((u - 128) // 256, (u - 128) % 256)
     return i, (i + 1 if i + 1 < s1 else i), f
 
 

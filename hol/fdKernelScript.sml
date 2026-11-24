@@ -119,6 +119,25 @@ Definition rk_nearest_def:
           (Set 49 (Bin IAnd (Bin UShr (Reg 42) (Const 24w)) (Const 255w)))))))
 End
 
+Definition rk_shade_def:
+  rk_shade =
+  (Seq (Set 46 (Bin UDiv (Bin IAdd (Bin IMul (Reg 46) (Reg 51)) (Const 127w)) (Const 255w)))
+    (Seq (Set 47 (Bin UDiv (Bin IAdd (Bin IMul (Reg 47) (Reg 51)) (Const 127w)) (Const 255w)))
+      (Seq (Set 48 (Bin UDiv (Bin IAdd (Bin IMul (Reg 48) (Reg 51)) (Const 127w)) (Const 255w)))
+        (Seq (Set 49 (Bin UDiv (Bin IAdd (Bin IMul (Reg 49) (Reg 51)) (Const 127w)) (Const 255w)))
+          (Seq (If (Bin ULt (Reg 49) (Reg 46))
+              (Set 46 (Reg 49))
+              Skip)
+            (Seq (If (Bin ULt (Reg 49) (Reg 47))
+                (Set 47 (Reg 49))
+                Skip)
+              (Seq (If (Bin ULt (Reg 49) (Reg 48))
+                  (Set 48 (Reg 49))
+                  Skip)
+                (Seq (Set 0 (Bin IOr (Bin IOr (Reg 46) (Bin IShl (Reg 47) (Const 8w))) (Bin IOr (Bin IShl (Reg 48) (Const 16w)) (Bin IShl (Reg 49) (Const 24w)))))
+                  rk_paint))))))))
+End
+
 Definition rk_image_def:
   rk_image =
   (Seq (Load 40 (Buf 0) (Bin IAdd (Reg 5) (Const 1w)))
@@ -139,21 +158,7 @@ Definition rk_image_def:
                                   (Seq (If (Bin IEq (Reg 50) (Const 1w))
                                       rk_bilinear
                                       rk_nearest)
-                                    (Seq (Set 46 (Bin UDiv (Bin IAdd (Bin IMul (Reg 46) (Reg 51)) (Const 127w)) (Const 255w)))
-                                      (Seq (Set 47 (Bin UDiv (Bin IAdd (Bin IMul (Reg 47) (Reg 51)) (Const 127w)) (Const 255w)))
-                                        (Seq (Set 48 (Bin UDiv (Bin IAdd (Bin IMul (Reg 48) (Reg 51)) (Const 127w)) (Const 255w)))
-                                          (Seq (Set 49 (Bin UDiv (Bin IAdd (Bin IMul (Reg 49) (Reg 51)) (Const 127w)) (Const 255w)))
-                                            (Seq (If (Bin ULt (Reg 49) (Reg 46))
-                                                (Set 46 (Reg 49))
-                                                Skip)
-                                              (Seq (If (Bin ULt (Reg 49) (Reg 47))
-                                                  (Set 47 (Reg 49))
-                                                  Skip)
-                                                (Seq (If (Bin ULt (Reg 49) (Reg 48))
-                                                    (Set 48 (Reg 49))
-                                                    Skip)
-                                                  (Seq (Set 0 (Bin IOr (Bin IOr (Reg 46) (Bin IShl (Reg 47) (Const 8w))) (Bin IOr (Bin IShl (Reg 48) (Const 16w)) (Bin IShl (Reg 49) (Const 24w)))))
-                                                    rk_paint)))))))))))
+                                    rk_shade)))
                               Skip)
                             (Set 5 (Bin IAdd (Reg 5) (Const 15w))))))))))))))))
 End

@@ -154,11 +154,12 @@ Definition coord_def:
 End
 
 (* The two source pixels a bilinear sample at u mixes, and the second's weight in 256ths, clamped to the source rect: a pixel's
-   centre is at 256 i + 128, so before the first centre and after the last the edge pixel is read alone. *)
+   centre is at 256 i + 128, so before the first centre the edge pixel is read alone (weight 0 on the second), and after the last
+   the second tap is the first again. *)
 Definition taps_def:
   taps u s0 s1 =
-    if u < 256 * s0 + 128 then (s0, s0, 0n)
-    else let i = (u - 128) DIV 256 in (i, (if i + 1 < s1 then i + 1 else i), (u - 128) MOD 256)
+    let (i, f) = (if u < 256 * s0 + 128 then (s0, 0n) else ((u - 128) DIV 256, (u - 128) MOD 256)) in
+      (i, (if i + 1 < s1 then i + 1 else i), f)
 End
 
 (* The four taps' channel i mixed by the weights fx, fy, rounded to nearest. *)

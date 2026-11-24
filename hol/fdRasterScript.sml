@@ -230,23 +230,297 @@ val tri_run = prove(``cmdbuf env m cw /\ th.regs 5 = n2w pc /\ pc + 8 <= LENGTH 
        asm_simp_tac kss [inside_w] >> rewrite_tac [b2w_and, b2w_ne]) >>
   fin);
 
+(* ---- Images: the coordinates, the taps, the mix and the shading in words are the specification's in numbers ---- *)
+
+val udiv_n2w = prove(``0 < w /\ a < 4294967296 /\ w < 4294967296 ==> udiv (n2w a) (n2w w : word32) = n2w (a DIV w)``,
+  rw[udiv_def, wordsTheory.word_div_def] >> fs[]);
+val urem_n2w = prove(``0 < w /\ a < 4294967296 /\ w < 4294967296 ==> urem (n2w a) (n2w w : word32) = n2w (a MOD w)``,
+  rw[urem_def, wordsTheory.word_mod_def] >> fs[]);
+val sub_w = prove(``b <= a /\ a < 4294967296 ==> (n2w a - n2w b : word32) = n2w (a - b)``, simp[wordsTheory.n2w_sub]);
+(* The coordinate in words is coord, and lies before the source rect's end. *)
+val coord_lt = prove(``d0 <= p /\ p < d1 /\ s0 < s1 ==> coord d0 d1 s0 s1 p < 256 * s1``,
+  strip_tac >> rewrite_tac[coord_def] >>
+  qabbrev_tac `k = p - d0` >> qabbrev_tac `dw = d1 - d0` >> qabbrev_tac `sw = s1 - s0` >>
+  `2 * k + 1 < 2 * dw /\ 0 < sw /\ 0 < dw /\ s1 = s0 + sw` by (unabbrev_all_tac >> decide_tac) >>
+  `256 * (2 * k + 1) * sw < (256 * sw) * (2 * dw)` by
+     (`256 * (2 * k + 1) * sw = (256 * sw) * (2 * k + 1)` by simp[] >> pop_assum SUBST1_TAC >> simp[LT_MULT_LCANCEL]) >>
+  `(256 * (2 * k + 1) * sw) DIV (2 * dw) < 256 * sw` by simp[DIV_LT_X] >> simp[]);
+val coord_w = prove(``d0 <= p /\ p < d1 /\ d1 <= 2048 /\ s0 < s1 /\ s1 <= 2048 ==>
+   (256w * n2w s0 + udiv (256w * (2w * (n2w p - n2w d0) + 1w) * (n2w s1 - n2w s0)) (2w * (n2w d1 - n2w d0)) : word32) =
+   n2w (coord d0 d1 s0 s1 p)``,
+  strip_tac >> `p - d0 < 2048 /\ s1 - s0 <= 2048 /\ d1 - d0 <= 2048` by decide_tac >>
+  `256 * (2 * (p - d0) + 1) * (s1 - s0) <= 256 * 4095 * 2048` by (irule LESS_MONO_MULT2 >> simp[]) >>
+  simp[sub_w, wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w] >>
+  `0 < 2 * (d1 - d0) /\ 2 * (d1 - d0) < 4294967296` by decide_tac >>
+  `256 * ((2 * (p - d0) + 1) * (s1 - s0)) < 4294967296` by fs[] >>
+  simp[udiv_n2w, coord_def, wordsTheory.word_add_n2w] >>
+  `(256 * ((2 * (p - d0) + 1) * (s1 - s0))) DIV (2 * (d1 - d0)) <= 256 * ((2 * (p - d0) + 1) * (s1 - s0))` by simp[DIV_LESS_EQ] >>
+  simp[]);
+val taps_ok = prove(``u < 256 * s1 /\ s0 < s1 /\ taps u s0 s1 = (i, j, f) ==> s0 <= i /\ i < s1 /\ s0 <= j /\ j < s1 /\ f < 256``,
+  rewrite_tac[taps_def] >> IF_CASES_TAC >> simp_tac std_ss [LET_THM] >> strip_tac >> rpt BasicProvers.VAR_EQ_TAC >>
+  TRY (`256 * s0 <= u - 128 /\ u - 128 < 256 * s1` by decide_tac >>
+       `s0 <= (u - 128) DIV 256 /\ (u - 128) DIV 256 < s1` by simp[X_LE_DIV, DIV_LT_X]) >>
+  rw[] >> decide_tac);
+val A1 = prove(``(x:word32) >>> k = n2w (w2n x DIV 2 ** k)``,
+  ONCE_REWRITE_TAC [GSYM wordsTheory.w2n_11] >> REWRITE_TAC [wordsTheory.w2n_lsr, wordsTheory.w2n_n2w] >>
+  CONV_TAC SYM_CONV >> irule LESS_MOD >> irule LESS_EQ_LESS_TRANS >> qexists_tac `w2n x` >>
+  REWRITE_TAC [wordsTheory.w2n_lt] >> irule DIV_LESS_EQ >> simp[]);
+val A2 = prove(``(n2w a : word32) && 255w = n2w (a MOD 256)``,
+  `(255w:word32) = n2w (2 ** 8 - 1)` by EVAL_TAC >> pop_assum SUBST1_TAC >> rewrite_tac[wordsTheory.WORD_AND_EXP_SUB1] >> EVAL_TAC);
+val chan_w = prove(``((x:word32) >>> (8 * i)) && 255w = n2w (chan x i)``, rewrite_tac[A1, A2, chan_def]);
+val chan_lt = prove(``chan x i < 256``, simp[chan_def]);
+(* The weights of a bilinear sample sum to 65536, so a mixed channel is a channel. *)
+val wsum = prove(``(fx:num) <= 256 /\ (fy:num) <= 256 /\ fx <= 256 /\ fy <= 256 ==> (256 - fx) * (256 - fy) + fx * (256 - fy) + (256 - fx) * fy + fx * fy = 65536``,
+  strip_tac >> qabbrev_tac `X = 256 - fx` >> qabbrev_tac `Y = 256 - fy` >>
+  `X + fx = 256 /\ Y + fy = 256` by (unabbrev_all_tac >> decide_tac) >>
+  `(X + fx) * (Y + fy) = X * Y + fx * Y + X * fy + fx * fy` by simp[LEFT_ADD_DISTRIB, RIGHT_ADD_DISTRIB] >> rfs[]);
+val chan_le = prove(``chan x i <= 255``, `chan x i < 256` by simp[chan_lt] >> decide_tac);
+val mix_sum = prove(``(fx:num) < 256 /\ (fy:num) < 256 ==>
+   chan t00 i * ((256 - fx) * (256 - fy)) + chan t10 i * (fx * (256 - fy)) + chan t01 i * ((256 - fx) * fy) + chan t11 i * (fx * fy) <= 255 * 65536``,
+  strip_tac >> qabbrev_tac `a = (256 - fx) * (256 - fy)` >> qabbrev_tac `b = fx * (256 - fy)` >> qabbrev_tac `c = (256 - fx) * fy` >> qabbrev_tac `d = fx * fy` >>
+  `a + b + c + d = 65536` by (unabbrev_all_tac >> irule wsum >> simp[]) >>
+  `chan t00 i * a <= 255 * a /\ chan t10 i * b <= 255 * b /\ chan t01 i * c <= 255 * c /\ chan t11 i * d <= 255 * d` by
+     (rpt conj_tac >> irule LESS_MONO_MULT >> rewrite_tac[chan_le]) >>
+  `255 * a + 255 * b + 255 * c + 255 * d = 255 * (a + b + c + d)` by simp[LEFT_ADD_DISTRIB] >> decide_tac);
+val mix_lt = prove(``(fx:num) < 256 /\ (fy:num) < 256 ==> mix t00 t10 t01 t11 fx fy i < 256``,
+  strip_tac >> mp_tac mix_sum >> (impl_tac >- simp[]) >> strip_tac >> rewrite_tac[mix_def] >> `0 < 65536n` by decide_tac >> asm_simp_tac std_ss [DIV_LT_X] >> decide_tac);
+val mix_w = prove(``(fx:num) < 256 /\ (fy:num) < 256 ==>
+   (udiv (((((t00 >>> (8 * i)) && 255w) * ((256w - n2w fx) * (256w - n2w fy)) + ((t10 >>> (8 * i)) && 255w) * (n2w fx * (256w - n2w fy))) +
+           ((t01 >>> (8 * i)) && 255w) * ((256w - n2w fx) * n2w fy)) + ((t11 >>> (8 * i)) && 255w) * (n2w fx * n2w fy) + 32768w) 65536w : word32) =
+   n2w (mix t00 t10 t01 t11 fx fy i)``,
+  strip_tac >> mp_tac mix_sum >> (impl_tac >- simp[]) >> strip_tac >> rewrite_tac[chan_w] >>
+  `fx <= 256 /\ fy <= 256` by decide_tac >>
+  asm_simp_tac std_ss [sub_w, wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w, DECIDE ``x <= 256 ==> 256 < 4294967296n``] >>
+  rewrite_tac[mix_def] >> irule udiv_n2w >> decide_tac);
+val opa_lt = prove(``(c:num) < 256 /\ (o':num) <= 255 ==> (c * o' + 127) DIV 255 < 256``,
+  strip_tac >> `c * o' <= 255 * 255` by (irule LESS_MONO_MULT2 >> simp[]) >> simp[DIV_LT_X]);
+val opa_w = prove(``(c:num) < 256 /\ (o':num) <= 255 ==> udiv (n2w c * n2w o' + 127w) (255w : word32) = n2w ((c * o' + 127) DIV 255)``,
+  strip_tac >> `c * o' <= 255 * 255` by (irule LESS_MONO_MULT2 >> simp[]) >>
+  rewrite_tac[wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w] >> irule udiv_n2w >> decide_tac);
+val pack4w = blastLib.BBLAST_PROVE ``(a:word32) <+ 256w /\ b <+ 256w /\ c <+ 256w /\ d <+ 256w ==>
+   ((a || b << 8) || (c << 16 || d << 24)) = a + b * 256w + c * 65536w + d * 16777216w``;
+val lo_w = prove(``a < 4294967296 /\ b < 4294967296 ==> ((n2w a : word32) <+ n2w b <=> a < b)``, simp[wordsTheory.word_lo_n2w]);
+val pack4 = prove(``(a:num) < 256 /\ (b:num) < 256 /\ (c:num) < 256 /\ (d:num) < 256 ==>
+   (((n2w a || n2w b << 8) || (n2w c << 16 || n2w d << 24)) : word32) = n2w (a + 256 * b + 65536 * c + 16777216 * d)``,
+  strip_tac >> mp_tac (INST [``a:word32`` |-> ``n2w a : word32``, ``b:word32`` |-> ``n2w b : word32``, ``c:word32`` |-> ``n2w c : word32``, ``d:word32`` |-> ``n2w d : word32``] pack4w) >> (impl_tac >- simp[lo_w]) >> disch_then SUBST1_TAC >>
+  simp[wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w]);
+val dm256 = prove(``(a:num) < 256 ==> (a + 256 * q) MOD 256 = a /\ (a + 256 * q) DIV 256 = q``,
+  strip_tac >> conj_tac >- simp[] >> `a + 256 * q = q * 256 + a` by simp[] >> pop_assum SUBST1_TAC >> simp[ADD_DIV_ADD_DIV, LESS_DIV_EQ_ZERO]);
+val chan_pack = prove(``(a:num) < 256 /\ (b:num) < 256 /\ (c:num) < 256 /\ (d:num) < 256 ==>
+   chan (n2w (a + 256 * b + 65536 * c + 16777216 * d) : word32) 0 = a /\ chan (n2w (a + 256 * b + 65536 * c + 16777216 * d) : word32) 1 = b /\
+   chan (n2w (a + 256 * b + 65536 * c + 16777216 * d) : word32) 2 = c /\ chan (n2w (a + 256 * b + 65536 * c + 16777216 * d) : word32) 3 = d``,
+  strip_tac >> `a + 256 * b + 65536 * c + 16777216 * d = a + 256 * (b + 256 * (c + 256 * d))` by simp[] >> pop_assum SUBST1_TAC >>
+  `a + 256 * (b + 256 * (c + 256 * d)) < 4294967296` by decide_tac >>
+  `2 ** (8 * 1) = 256 /\ 2 ** (8 * 2) = 256 * 256 /\ 2 ** (8 * 3) = 256 * 256 * 256 /\ 2 ** (8 * 0) = 1` by EVAL_TAC >>
+  asm_rewrite_tac[chan_def] >> simp_tac std_ss [wordsTheory.w2n_n2w, wordsTheory.dimword_32] >>
+  `!X. X DIV 65536 = X DIV 256 DIV 256 /\ X DIV 16777216 = X DIV 256 DIV 256 DIV 256` by simp[DIV_DIV_DIV_MULT] >>
+  asm_simp_tac std_ss [LESS_MOD, EXP, dm256] >>
+  `c + 256 * d < 256 * 256` by decide_tac >> asm_simp_tac std_ss [dm256, LESS_MOD]);
+val kss = std_ss ++ simpLib.rewrites (#rewrs (TypeBase.simpls_of ``:thread``));
+val run_rw = [bexec_def, eval_def, binop_def, setreg_def, combinTheory.APPLY_UPDATE_THM, gpuMachineTheory.thread_component_equality,
+              LET_THM, pairTheory.UNCURRY_DEF];
+val run_rw2 = b2w_def :: wordsTheory.n2w_11 :: run_rw;
+val taps_tm = ``Seq (If (Bin ULt (Reg ru) (Bin IAdd (Bin IMul (Const 256w) (Reg rs0)) (Const 128w)))
+        (Seq (Set ri0 (Reg rs0)) (Set rf (Const 0w)))
+        (Seq (Set ri0 (Bin UDiv (Bin ISub (Reg ru) (Const 128w)) (Const 256w)))
+          (Set rf (Bin URem (Bin ISub (Reg ru) (Const 128w)) (Const 256w)))))
+      (If (Bin ULt (Bin IAdd (Reg ri0) (Const 1w)) (Reg rs1))
+        (Set ri1 (Bin IAdd (Reg ri0) (Const 1w)))
+        (Set ri1 (Reg ri0)))``;
+val taps_run = prove(``th.regs ru = n2w u /\ th.regs rs0 = n2w s0 /\ th.regs rs1 = n2w s1 /\ u < 256 * s1 /\ s0 < s1 /\ s1 <= 2048 /\
+    ri0 <> ru /\ ri0 <> rs0 /\ ri0 <> rs1 /\ rf <> ru /\ rf <> rs0 /\ rf <> rs1 /\ rf <> ri0 /\ ri1 <> ri0 /\ ri1 <> rf /\
+    taps u s0 s1 = (i, j, f) ==>
+    ?r'. bexec ^taps_tm env th m = (th with regs := r', m) /\ r' ri0 = n2w i /\ r' rf = n2w f /\ r' ri1 = n2w j /\
+         !r. r <> ri0 /\ r <> rf /\ r <> ri1 ==> r' r = th.regs r``,
+  strip_tac >> drule_all taps_ok >> strip_tac >>
+  `(n2w u <+ (256w * n2w s0 + 128w : word32) <=> u < 256 * s0 + 128)` by
+     (rewrite_tac[wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w] >> irule lo_w >> decide_tac) >>
+  `!x. x < s1 ==> ((n2w (x + 1) <+ (n2w s1 : word32)) <=> x + 1 < s1)` by
+     (rpt strip_tac >> irule lo_w >> decide_tac) >>
+  `128 <= u ==> udiv (n2w u - 128w) (256w : word32) = n2w ((u - 128) DIV 256) /\ urem (n2w u - 128w) (256w : word32) = n2w ((u - 128) MOD 256)` by
+     (strip_tac >> `u < 4294967296 /\ u - 128 < 4294967296` by decide_tac >> simp[sub_w, udiv_n2w, urem_n2w]) >>
+  qpat_x_assum `taps _ _ _ = _` mp_tac >> rewrite_tac[taps_def] >> Cases_on `u < 256 * s0 + 128` >> asm_simp_tac std_ss [LET_THM] >>
+  strip_tac >> rpt BasicProvers.VAR_EQ_TAC >>
+  TRY (`128 <= u` by decide_tac >> qpat_x_assum `128 <= u ==> _` (fn th => first_assum (strip_assume_tac o MATCH_MP th))) >>
+  asm_simp_tac kss (wordsTheory.dimword_32 :: run_rw2) >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w] >>
+  TRY (Cases_on `i + 1 < s1`) >> TRY (Cases_on `(u - 128) DIV 256 + 1 < s1`) >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w] >>
+  qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >> simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM] >>
+  rw[] >> fs[]);
+val evc = TOP_DEPTH_CONV (fn t => if is_comb t andalso null (free_vars t) andalso
+                                      (type_of t = ``:num`` orelse type_of t = ``:bool``) andalso
+                                      not (numSyntax.is_numeral t) then CHANGED_CONV EVAL t else NO_CONV t);
+val seq_run = prove(``bexec s1 env th m = (th with regs := r1, m) ==> bexec (Seq s1 s2) env th m = bexec s2 env (th with regs := r1) m``,
+  simp[bexec_def]);
+(* Buffer 2 holds the sources, each of them memory. *)
+val srcbuf_def = Define `srcbuf env (m : aloc -> word32) (src : word32 list) <=>
+  2 < LENGTH env.handles /\ env.sizes (EL 2 env.handles) = LENGTH src /\ LENGTH src < 4294967296 /\
+  !i. i < LENGTH src ==> m (G (EL 2 env.handles) i) = EL i src`;
+val load_src = prove(``srcbuf env m src /\ j < LENGTH src ==>
+   (!th. resolve env th (Buf 2) (w2n (n2w j : word32)) = SOME (G (EL 2 env.handles) j)) /\ m (G (EL 2 env.handles) j) = EL j src``,
+  rw[srcbuf_def, resolve_def] >> `j < 4294967296` by decide_tac >> simp[]);
+val mix_ws = map (fn i => REWRITE_RULE [wordsTheory.word_mul_n2w] (SIMP_RULE std_ss [] (Q.INST [`i` |-> i] mix_w))) [`0`, `1`, `2`, `3`];
+val at_lt = prove(``(x:num) < iw /\ y < ih /\ iw <= st /\ off + (ih - 1) * st + iw <= L ==> off + (y * st + x) < L``,
+  strip_tac >> `y <= ih - 1` by decide_tac >> `y * st <= (ih - 1) * st` by simp[] >> decide_tac);
+val bil_run = prove(``srcbuf env m src /\
+    th.regs 28 = n2w u /\ th.regs 29 = n2w sx0 /\ th.regs 32 = n2w sx1 /\ th.regs 34 = n2w v /\ th.regs 35 = n2w sy0 /\
+    th.regs 38 = n2w sy1 /\ th.regs 40 = n2w off /\ th.regs 41 = n2w st /\
+    u < 256 * sx1 /\ v < 256 * sy1 /\ sx0 < sx1 /\ sx1 <= iw /\ iw <= st /\ st <= 2048 /\ sy0 < sy1 /\ sy1 <= ih /\ ih <= 2048 /\
+    off + (ih - 1) * st + iw <= LENGTH src /\ taps u sx0 sx1 = (x0, x1, fx) /\ taps v sy0 sy1 = (y0, y1, fy) ==>
+    ?r'. bexec rk_bilinear env th m = (th with regs := r', m) /\
+      (!i. i < 4 ==> r' (46 + i) = n2w (mix (EL (off + (y0 * st + x0)) src) (EL (off + (y0 * st + x1)) src)
+                                              (EL (off + (y1 * st + x0)) src) (EL (off + (y1 * st + x1)) src) fx fy i)) /\
+      !r. (r < 28 \/ r = 51) ==> r' r = th.regs r``,
+  (strip_tac >> qspecl_then [`28`, `29`, `32`, `30`, `31`, `33`, `u`, `sx0`, `sx1`, `x0`, `x1`, `fx`, `th`, `env`, `m`] mp_tac (Q.GENL [`ru`, `rs0`, `rs1`, `ri0`, `rf`, `ri1`, `u`, `s0`, `s1`, `i`, `j`, `f`, `th`, `env`, `m`] taps_run) >> (impl_tac >- (simp[] >> decide_tac)) >> strip_tac) >>> HEADGOAL
+  (qspecl_then [`34`, `35`, `38`, `36`, `37`, `39`, `v`, `sy0`, `sy1`, `y0`, `y1`, `fy`, `th with regs := r'`, `env`, `m`] mp_tac (Q.GENL [`ru`, `rs0`, `rs1`, `ri0`, `rf`, `ri1`, `u`, `s0`, `s1`, `i`, `j`, `f`, `th`, `env`, `m`] taps_run) >> (impl_tac >- (simp[] >> decide_tac)) >> strip_tac) >>> HEADGOAL
+  (qspecl_then [`u`, `sx0`, `sx1`, `x0`, `x1`, `fx`] mp_tac (Q.GENL [`u`, `s0`, `s1`, `i`, `j`, `f`] taps_ok) >> (impl_tac >- simp[]) >> strip_tac >> qspecl_then [`v`, `sy0`, `sy1`, `y0`, `y1`, `fy`] mp_tac (Q.GENL [`u`, `s0`, `s1`, `i`, `j`, `f`] taps_ok) >> (impl_tac >- simp[]) >> strip_tac) >>> HEADGOAL
+  (rewrite_tac[rk_bilinear_def] >> qpat_x_assum `bexec _ env th m = _` (fn th => rewrite_tac [MATCH_MP seq_run th]) >> qpat_x_assum `bexec _ env (th with regs := r') m = _` (fn th => rewrite_tac [MATCH_MP seq_run th])) >>> HEADGOAL
+  (map_every (fn (x, y) => mp_tac (Q.INST [`j` |-> [QUOTE ("off + (" ^ y ^ " * st + " ^ x ^ ")")]] load_src) >> (impl_tac >- (conj_tac >- simp[] >> irule at_lt >> qexistsl_tac [`ih`, `iw`] >> rpt conj_tac >> TRY decide_tac >> first_assum ACCEPT_TAC)) >> strip_tac) [("x0", "y0"), ("x1", "y0"), ("x0", "y1"), ("x1", "y1")]) >>> HEADGOAL
+  (asm_simp_tac kss (wordsTheory.word_mul_n2w :: wordsTheory.word_add_n2w :: run_rw2) >> CONV_TAC evc >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w]) >>> HEADGOAL
+  (conj_tac >- (rpt strip_tac >> `i = 0 \/ i = 1 \/ i = 2 \/ i = 3` by decide_tac >> rpt BasicProvers.VAR_EQ_TAC >> asm_simp_tac std_ss mix_ws)) >>> HEADGOAL
+  (rpt strip_tac >> asm_simp_tac std_ss [] >> fs[]));
+val chan_ws = map (fn i => SIMP_RULE std_ss [] (Q.INST [`i` |-> i] chan_w)) [`0`, `1`, `2`, `3`];
+val near_run = prove(``srcbuf env m src /\ th.regs 28 = n2w u /\ th.regs 34 = n2w v /\ th.regs 40 = n2w off /\ th.regs 41 = n2w st /\
+    u < 256 * sx1 /\ v < 256 * sy1 /\ sx1 <= iw /\ iw <= st /\ st <= 2048 /\ sy1 <= ih /\ ih <= 2048 /\
+    off + (ih - 1) * st + iw <= LENGTH src ==>
+    ?r'. bexec rk_nearest env th m = (th with regs := r', m) /\
+      (!i. i < 4 ==> r' (46 + i) = n2w (chan (EL (off + (v DIV 256 * st + u DIV 256)) src) i)) /\
+      !r. (r < 28 \/ r = 51) ==> r' r = th.regs r``,
+  (strip_tac >> `u DIV 256 < iw /\ v DIV 256 < ih` by simp[DIV_LT_X] >>
+  `u < 4294967296 /\ v < 4294967296` by decide_tac >>
+  mp_tac (Q.INST [`j` |-> `off + (v DIV 256 * st + u DIV 256)`] load_src) >>
+  (impl_tac >- (conj_tac >- simp[] >> irule at_lt >> qexistsl_tac [`ih`, `iw`] >> rpt conj_tac >> TRY decide_tac >> first_assum ACCEPT_TAC)) >> strip_tac) >>> HEADGOAL
+  (rewrite_tac[rk_nearest_def] >> asm_simp_tac kss (udiv_n2w :: wordsTheory.word_mul_n2w :: wordsTheory.word_add_n2w :: run_rw2) >>
+  CONV_TAC evc >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM]) >>> HEADGOAL
+  (conj_tac >- (rpt strip_tac >> `i = 0 \/ i = 1 \/ i = 2 \/ i = 3` by decide_tac >> rpt BasicProvers.VAR_EQ_TAC >> asm_simp_tac std_ss chan_ws)) >>> HEADGOAL
+  (rpt strip_tac >> rw[] >> fs[]));
+val min_l = prove(``(b:num) < a ==> MIN a b = b``, rw[MIN_DEF]);
+val min_r = prove(``~((b:num) < a) ==> MIN a b = a``, rw[MIN_DEF]);
+val if_ne = prove(``((if a then 1w else 0w : word32) <> 0w) = a``, Cases_on `a` >> EVAL_TAC);
+val min_if = prove(``(if (b:num) < a then b else a) = MIN a b``, rw[MIN_DEF] >> decide_tac);
+val premul_pack = prove(``(a:num) < 256 /\ (b:num) < 256 /\ (c:num) < 256 /\ (d:num) < 256 ==>
+   premul (n2w (MIN a d + 256 * MIN b d + 65536 * MIN c d + 16777216 * d) : word32)``,
+  strip_tac >> `MIN a d < 256 /\ MIN b d < 256 /\ MIN c d < 256` by simp[MIN_DEF] >>
+  mp_tac (Q.INST [`a` |-> `MIN a d`, `b` |-> `MIN b d`, `c` |-> `MIN c d`] chan_pack) >> (impl_tac >- asm_rewrite_tac []) >>
+  strip_tac >> asm_rewrite_tac [premul_def] >> simp[MIN_DEF]);
+val shade_run = prove(``th.regs 46 = n2w c0 /\ th.regs 47 = n2w c1 /\ th.regs 48 = n2w c2 /\ th.regs 49 = n2w c3 /\
+    (c0:num) < 256 /\ (c1:num) < 256 /\ (c2:num) < 256 /\ (c3:num) < 256 /\ th.regs 51 = n2w opa /\ opa <= 255 /\
+    th.regs 4 = n2w mode /\ mode <= 1 ==>
+    ?r'. bexec rk_shade env th m = (th with regs := r', m) /\
+      r' 3 = paint mode (n2w (MIN ((c0 * opa + 127) DIV 255) ((c3 * opa + 127) DIV 255) +
+                              256 * MIN ((c1 * opa + 127) DIV 255) ((c3 * opa + 127) DIV 255) +
+                              65536 * MIN ((c2 * opa + 127) DIV 255) ((c3 * opa + 127) DIV 255) +
+                              16777216 * ((c3 * opa + 127) DIV 255))) (th.regs 3) /\
+      !r. r < 28 /\ r <> 0 /\ r <> 1 /\ r <> 2 /\ r <> 3 ==> r' r = th.regs r``,
+  (strip_tac >> map_every (fn c => mp_tac (Q.INST [`c` |-> c, `o'` |-> `opa`] opa_lt) >> (impl_tac >- simp[]) >> strip_tac) [`c0`, `c1`, `c2`, `c3`] >>
+  qabbrev_tac `s0 = (c0 * opa + 127) DIV 255` >> qabbrev_tac `s1 = (c1 * opa + 127) DIV 255` >>
+  qabbrev_tac `s2 = (c2 * opa + 127) DIV 255` >> qabbrev_tac `s3 = (c3 * opa + 127) DIV 255`) >>> HEADGOAL
+  (`!c. c < 256 ==> udiv (n2w c * n2w opa + 127w) (255w : word32) = n2w ((c * opa + 127) DIV 255)` by (rpt strip_tac >> irule opa_w >> simp[])) >>> HEADGOAL
+  (rewrite_tac[rk_shade_def] >> asm_simp_tac kss run_rw2 >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM] >>
+  `s0 < 4294967296 /\ s1 < 4294967296 /\ s2 < 4294967296 /\ s3 < 4294967296` by decide_tac >> asm_simp_tac kss [lo_w, combinTheory.APPLY_UPDATE_THM]) >>> HEADGOAL
+  (Cases_on `s3 < s0` >> Cases_on `s3 < s1` >> Cases_on `s3 < s2` >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, lo_w, if_ne] >>
+  asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, lo_w, if_ne] >> CONV_TAC evc >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, pack4] >>
+  `premul (n2w (MIN s0 s3 + 256 * MIN s1 s3 + 65536 * MIN s2 s3 + 16777216 * s3) : word32)` by (irule premul_pack >> simp[]) >>
+  qpat_x_assum `premul _` mp_tac >> asm_simp_tac std_ss [min_l, min_r] >> strip_tac >> asm_simp_tac std_ss [min_l, min_r] >>
+  qmatch_goalsub_abbrev_tac `bexec rk_paint env TH m` >>
+  qspecl_then [`TH.regs 0`, `TH`, `mode`, `m`, `env`] mp_tac (Q.GENL [`c`, `th`, `mode`, `m`, `env`] paint_run) >>
+  (impl_tac >- asm_simp_tac kss [Abbr `TH`, combinTheory.APPLY_UPDATE_THM]) >> strip_tac >> asm_simp_tac kss [Abbr `TH`] >>
+  qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >>
+  asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM] >> rpt strip_tac >> rw[] >> decide_tac));
+val coord_lt2 = prove(``d0 <= p /\ p < d1 /\ s0 < s1 ==> coord d0 d1 s0 s1 p < 256 * s1``, metis_tac[coord_lt]);
+val image_run = prove(``cmdbuf env m cw /\ srcbuf env m src /\ th.regs 5 = n2w pc /\ pc + 15 <= LENGTH cw /\
+    th.regs 10 = n2w px /\ th.regs 11 = n2w py /\ px < 2048 /\ py < 2048 /\ th.regs 4 = n2w mode /\ mode <= 1 /\
+    EL (pc + 1) cw = n2w off /\ EL (pc + 4) cw = n2w st /\ EL (pc + 5) cw = n2w dx0 /\ EL (pc + 6) cw = n2w dy0 /\
+    EL (pc + 7) cw = n2w dx1 /\ EL (pc + 8) cw = n2w dy1 /\ EL (pc + 9) cw = n2w sx0 /\ EL (pc + 10) cw = n2w sy0 /\
+    EL (pc + 11) cw = n2w sx1 /\ EL (pc + 12) cw = n2w sy1 /\ EL (pc + 13) cw = n2w f /\ EL (pc + 14) cw = n2w opa /\
+    image_ok iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa /\ off + (ih - 1) * st + iw <= LENGTH src ==>
+    ?r'. bexec rk_image env th m = (th with regs := r', m) /\
+      r' 3 = (if dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
+                paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) (th.regs 3) else th.regs 3) /\
+      r' 5 = n2w (pc + 15) /\
+      !r. r < 28 /\ r <> 0 /\ r <> 1 /\ r <> 2 /\ r <> 3 /\ r <> 5 /\ r <> 6 /\ r <> 7 /\ r <> 8 /\ r <> 9 ==> r' r = th.regs r``,
+  (strip_tac >> fs[image_ok_def, max_side_def] >>
+  map_every (fn k => mp_tac (Q.INST [`j` |-> k] load_cmd) >> (impl_tac >- (simp[] >> decide_tac)) >> strip_tac)
+    [`pc + 1`, `pc + 4`, `pc + 5`, `pc + 6`, `pc + 7`, `pc + 8`, `pc + 9`, `pc + 10`, `pc + 11`, `pc + 12`, `pc + 13`, `pc + 14`]) >>> HEADGOAL
+  (asm_simp_tac kss (rk_image_def :: wordsTheory.word_add_n2w :: run_rw2) >> CONV_TAC evc >>
+  asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w, b2w_and, b2w_ne] >>
+  `dx0 < 4294967296 /\ dy0 < 4294967296 /\ dx1 < 4294967296 /\ dy1 < 4294967296 /\ px < 4294967296 /\ py < 4294967296` by decide_tac >>
+  asm_simp_tac kss [if_and, if_ne, ls_w, lo_w] >> rewrite_tac [GSYM CONJ_ASSOC]) >>> HEADGOAL
+  (Cases_on `dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1` >> asm_rewrite_tac []) >>> HEADGOAL
+  (pop_assum strip_assume_tac >> `f MOD 4294967296 = f` by simp[] >> pop_assum SUBST1_TAC >>
+  qspecl_then [`dx0`, `dx1`, `sx0`, `sx1`, `px`] mp_tac (Q.GENL [`d0`, `d1`, `s0`, `s1`, `p`] coord_w) >> (impl_tac >- simp[]) >> disch_then SUBST1_TAC >>
+  qspecl_then [`dy0`, `dy1`, `sy0`, `sy1`, `py`] mp_tac (Q.GENL [`d0`, `d1`, `s0`, `s1`, `p`] coord_w) >> (impl_tac >- simp[]) >> disch_then SUBST1_TAC >>
+  qabbrev_tac `u = coord dx0 dx1 sx0 sx1 px` >> qabbrev_tac `v = coord dy0 dy1 sy0 sy1 py` >>
+  `u < 256 * sx1 /\ v < 256 * sy1` by (unabbrev_all_tac >> conj_tac >> irule coord_lt >> simp[])) >>> HEADGOAL
+  (Cases_on `f = 1` >> asm_rewrite_tac []) >>> HEADGOAL
+  (`?x0 x1 fx. taps u sx0 sx1 = (x0, x1, fx)` by metis_tac[pairTheory.ABS_PAIR_THM] >>
+  `?y0 y1 fy. taps v sy0 sy1 = (y0, y1, fy)` by metis_tac[pairTheory.ABS_PAIR_THM] >>
+  qmatch_goalsub_abbrev_tac `bexec rk_bilinear env TH m` >>
+  qspecl_then [`TH`] mp_tac (Q.GEN `th` bil_run) >> (impl_tac >- (simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> decide_tac)) >> strip_tac >>
+  asm_rewrite_tac [] >> simp_tac std_ss [pairTheory.UNCURRY_DEF, LET_THM]) >>> HEADGOAL
+  (qpat_assum `!i. i < 4 ==> r' (46 + i) = _` (fn th => map_every (fn k => assume_tac (SIMP_RULE std_ss [] (Q.SPEC k th))) [`0`, `1`, `2`, `3`]) >>
+  qabbrev_tac `T00 = EL (off + (y0 * st + x0)) src` >> qabbrev_tac `T10 = EL (off + (y0 * st + x1)) src` >>
+  qabbrev_tac `T01 = EL (off + (y1 * st + x0)) src` >> qabbrev_tac `T11 = EL (off + (y1 * st + x1)) src` >>
+  qspecl_then [`u`, `sx0`, `sx1`, `x0`, `x1`, `fx`] mp_tac (Q.GENL [`u`, `s0`, `s1`, `i`, `j`, `f`] taps_ok) >> (impl_tac >- simp[]) >> strip_tac >>
+  qspecl_then [`v`, `sy0`, `sy1`, `y0`, `y1`, `fy`] mp_tac (Q.GENL [`u`, `s0`, `s1`, `i`, `j`, `f`] taps_ok) >> (impl_tac >- simp[]) >> strip_tac >>
+  qspecl_then [`TH with regs := r'`, `mix T00 T10 T01 T11 fx fy 0`, `mix T00 T10 T01 T11 fx fy 1`, `mix T00 T10 T01 T11 fx fy 2`,
+               `mix T00 T10 T01 T11 fx fy 3`, `opa`, `mode`, `env`, `m`] mp_tac (Q.GENL [`th`, `c0`, `c1`, `c2`, `c3`, `opa`, `mode`, `env`, `m`] shade_run) >>
+  (impl_tac >- (asm_simp_tac kss [mix_lt] >> simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM])) >> strip_tac >>
+  asm_rewrite_tac [] >> simp_tac kss [pairTheory.UNCURRY_DEF, LET_THM]) >>> HEADGOAL
+  (`sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 1 opa px py =
+     n2w (MIN ((mix T00 T10 T01 T11 fx fy 0 * opa + 127) DIV 255) ((mix T00 T10 T01 T11 fx fy 3 * opa + 127) DIV 255) +
+          256 * MIN ((mix T00 T10 T01 T11 fx fy 1 * opa + 127) DIV 255) ((mix T00 T10 T01 T11 fx fy 3 * opa + 127) DIV 255) +
+          65536 * MIN ((mix T00 T10 T01 T11 fx fy 2 * opa + 127) DIV 255) ((mix T00 T10 T01 T11 fx fy 3 * opa + 127) DIV 255) +
+          16777216 * ((mix T00 T10 T01 T11 fx fy 3 * opa + 127) DIV 255))` by
+     (qpat_x_assum `taps u _ _ = _` mp_tac >> qpat_x_assum `taps v _ _ = _` mp_tac >>
+      simp_tac std_ss [sample_def, LET_THM, Abbr `u`, Abbr `v`] >> rpt strip_tac >> asm_simp_tac std_ss [pairTheory.UNCURRY_DEF] >>
+      simp[Abbr `T00`, Abbr `T10`, Abbr `T01`, Abbr `T11`])) >>> HEADGOAL
+  (qexists_tac `(5 =+ r'' 5 + 15w) r''` >> simp_tac kss [Abbr `TH`, gpuMachineTheory.thread_component_equality] >>
+  asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w] >>
+  rpt strip_tac >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM] >> fs[]) >>> HEADGOAL
+  (`f = 0` by decide_tac >> qmatch_goalsub_abbrev_tac `bexec rk_nearest env TH m` >>
+  qspecl_then [`TH`] mp_tac (Q.GEN `th` near_run) >> (impl_tac >- (simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> decide_tac)) >> strip_tac >>
+  asm_rewrite_tac [] >> simp_tac std_ss [pairTheory.UNCURRY_DEF, LET_THM] >>
+  qpat_assum `!i. i < 4 ==> r' (46 + i) = _` (fn th => map_every (fn k => assume_tac (SIMP_RULE std_ss [] (Q.SPEC k th))) [`0`, `1`, `2`, `3`]) >>
+  qabbrev_tac `T0 = EL (off + (v DIV 256 * st + u DIV 256)) src` >>
+  qspecl_then [`TH with regs := r'`, `chan T0 0`, `chan T0 1`, `chan T0 2`, `chan T0 3`, `opa`, `mode`, `env`, `m`] mp_tac
+    (Q.GENL [`th`, `c0`, `c1`, `c2`, `c3`, `opa`, `mode`, `env`, `m`] shade_run) >>
+  (impl_tac >- (asm_simp_tac kss [chan_lt] >> simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM])) >> strip_tac >>
+  asm_rewrite_tac [] >> simp_tac kss [pairTheory.UNCURRY_DEF, LET_THM]) >>> HEADGOAL
+  (`sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 0 opa px py =
+     n2w (MIN ((chan T0 0 * opa + 127) DIV 255) ((chan T0 3 * opa + 127) DIV 255) +
+          256 * MIN ((chan T0 1 * opa + 127) DIV 255) ((chan T0 3 * opa + 127) DIV 255) +
+          65536 * MIN ((chan T0 2 * opa + 127) DIV 255) ((chan T0 3 * opa + 127) DIV 255) +
+          16777216 * ((chan T0 3 * opa + 127) DIV 255))` by
+     (simp_tac std_ss [sample_def, LET_THM, Abbr `u`, Abbr `v`, Abbr `T0`] >> simp[]) >>
+  qpat_x_assum `f = 0` SUBST_ALL_TAC >> asm_rewrite_tac []) >>> HEADGOAL
+  (qexists_tac `(5 =+ r'' 5 + 15w) r''` >> simp_tac kss [Abbr `TH`, gpuMachineTheory.thread_component_equality] >>
+  asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w] >>
+  rpt strip_tac >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM] >> fs[]) >>> HEADGOAL
+  (simp_tac kss [pairTheory.UNCURRY_DEF, LET_THM] >>
+  qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >>
+  asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w] >> rpt strip_tac >> rw[] >> fs[]));
+
 (* ---- One command ---- *)
 
 val enc_def = Define `
   enc (Clear c) = [1w; c] /\
   enc (Rect x0 y0 x1 y1 c) = [2w; n2w x0; n2w y0; n2w x1; n2w y1; c] /\
   enc (Tri x0 y0 x1 y1 x2 y2 c) = [3w; n2w x0; n2w y0; n2w x1; n2w y1; n2w x2; n2w y2; c] /\
-  enc (Blend m) = [4w; n2w m] : word32 list`;
+  enc (Blend m) = [4w; n2w m] /\
+  enc (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
+    [5w; n2w off; n2w iw; n2w ih; n2w st; n2w dx0; n2w dy0; n2w dx1; n2w dy1; n2w sx0; n2w sy0; n2w sx1; n2w sy1; n2w f; n2w opa] : word32 list`;
 val cmd_ok_def = Define `
   cmd_ok (Clear c) = premul c /\
   cmd_ok (Rect x0 y0 x1 y1 c) = (x0 <= 2048 /\ y0 <= 2048 /\ x1 <= 2048 /\ y1 <= 2048 /\ premul c) /\
   cmd_ok (Tri x0 y0 x1 y1 x2 y2 c) = (x0 < 32768 /\ y0 < 32768 /\ x1 < 32768 /\ y1 < 32768 /\ x2 < 32768 /\ y2 < 32768 /\ premul c) /\
-  cmd_ok (Blend m) = (m <= 1)`;
+  cmd_ok (Blend m) = (m <= 1) /\
+  cmd_ok (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
+    (image_ok iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa /\ off < 4294967296)`;
 val pixst_def = Define `
   pixst th px py pc p mode <=>
     th.regs 10 = n2w px /\ th.regs 11 = n2w py /\ th.regs 17 = n2w (16 * px + 8) /\ th.regs 16 = n2w (16 * py + 8) /\
     th.regs 5 = n2w pc /\ th.regs 3 = p /\ th.regs 4 = n2w mode`;
-val cstep_mode = prove(``cmd_ok c /\ mode <= 1 ==> SND (cstep px py (p, mode) c) <= 1``,
+val cstep_mode = prove(``cmd_ok c /\ mode <= 1 ==> SND (cstep src px py (p, mode) c) <= 1``,
   Cases_on `c` >> rw[cstep_def, cmd_ok_def]);
 fun steptac part n =
   rewrite_tac [enc_def, cmd_ok_def, listTheory.LENGTH] >> CONV_TAC evc >> strip_tac >>
@@ -263,42 +537,56 @@ fun steptac2 part =
   asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, cstep_def, wordsTheory.word_add_n2w, pixst_def] >>
   rpt strip_tac >> qpat_x_assum `!r. r <> _ /\ _ ==> _` (qspec_then `r` mp_tac) >>
   (impl_tac >- decide_tac) >> `18 <> r` by decide_tac >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM];
-val step_clear = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Clear col) /\
+val step_clear = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [Clear col] /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Clear col) /\
     pc + LENGTH (enc (Clear col)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Clear col)) ==> EL (pc + i) cw = EL i (enc (Clear col))) ==>
     ?r'. bexec rk_step env th m = (th with regs := r', m) /\
-         pixst (th with regs := r') px py (pc + LENGTH (enc (Clear col))) (FST (cstep px py (p, mode) (Clear col)))
-           (SND (cstep px py (p, mode) (Clear col))) /\
-         !r. 18 < r ==> r' r = th.regs r``,
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Clear col))) (FST (cstep src px py (p, mode) (Clear col)))
+           (SND (cstep src px py (p, mode) (Clear col))) /\
+         !r. 18 < r /\ r < 28 ==> r' r = th.regs r``,
   steptac clear_run 2 >> steptac2 clear_run);
-val step_blend = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Blend md) /\
+val step_blend = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [Blend md] /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Blend md) /\
     pc + LENGTH (enc (Blend md)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Blend md)) ==> EL (pc + i) cw = EL i (enc (Blend md))) ==>
     ?r'. bexec rk_step env th m = (th with regs := r', m) /\
-         pixst (th with regs := r') px py (pc + LENGTH (enc (Blend md))) (FST (cstep px py (p, mode) (Blend md)))
-           (SND (cstep px py (p, mode) (Blend md))) /\
-         !r. 18 < r ==> r' r = th.regs r``,
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Blend md))) (FST (cstep src px py (p, mode) (Blend md)))
+           (SND (cstep src px py (p, mode) (Blend md))) /\
+         !r. 18 < r /\ r < 28 ==> r' r = th.regs r``,
   steptac blend_run 2 >> steptac2 blend_run);
-val step_rect = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Rect x0 y0 x1 y1 col) /\
+val step_rect = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [Rect x0 y0 x1 y1 col] /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Rect x0 y0 x1 y1 col) /\
     pc + LENGTH (enc (Rect x0 y0 x1 y1 col)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Rect x0 y0 x1 y1 col)) ==> EL (pc + i) cw = EL i (enc (Rect x0 y0 x1 y1 col))) ==>
     ?r'. bexec rk_step env th m = (th with regs := r', m) /\
-         pixst (th with regs := r') px py (pc + LENGTH (enc (Rect x0 y0 x1 y1 col))) (FST (cstep px py (p, mode) (Rect x0 y0 x1 y1 col)))
-           (SND (cstep px py (p, mode) (Rect x0 y0 x1 y1 col))) /\
-         !r. 18 < r ==> r' r = th.regs r``,
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Rect x0 y0 x1 y1 col))) (FST (cstep src px py (p, mode) (Rect x0 y0 x1 y1 col)))
+           (SND (cstep src px py (p, mode) (Rect x0 y0 x1 y1 col))) /\
+         !r. 18 < r /\ r < 28 ==> r' r = th.regs r``,
   steptac rect_run 6 >> steptac2 rect_run);
-val step_tri = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Tri x0 y0 x1 y1 x2 y2 col) /\
+val step_tri = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [Tri x0 y0 x1 y1 x2 y2 col] /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok (Tri x0 y0 x1 y1 x2 y2 col) /\
     pc + LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col)) <= LENGTH cw /\ (!i. i < LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col)) ==> EL (pc + i) cw = EL i (enc (Tri x0 y0 x1 y1 x2 y2 col))) ==>
     ?r'. bexec rk_step env th m = (th with regs := r', m) /\
-         pixst (th with regs := r') px py (pc + LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col))) (FST (cstep px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 col)))
-           (SND (cstep px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 col))) /\
-         !r. 18 < r ==> r' r = th.regs r``,
+         pixst (th with regs := r') px py (pc + LENGTH (enc (Tri x0 y0 x1 y1 x2 y2 col))) (FST (cstep src px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 col)))
+           (SND (cstep src px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 col))) /\
+         !r. 18 < r /\ r < 28 ==> r' r = th.regs r``,
   steptac tri_run 8 >> steptac2 tri_run);
 
+val IMG = ``Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa``;
+val step_image = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [^IMG] /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\
+    mode <= 1 /\ cmd_ok ^IMG /\ pc + LENGTH (enc ^IMG) <= LENGTH cw /\ (!i. i < LENGTH (enc ^IMG) ==> EL (pc + i) cw = EL i (enc ^IMG)) ==>
+    ?r'. bexec rk_step env th m = (th with regs := r', m) /\
+         pixst (th with regs := r') px py (pc + LENGTH (enc ^IMG)) (FST (cstep src px py (p, mode) ^IMG)) (SND (cstep src px py (p, mode) ^IMG)) /\
+         !r. 18 < r /\ r < 28 ==> r' r = th.regs r``,
+  rewrite_tac [srcs_ok_def, listTheory.EVERY_DEF] >> simp_tac std_ss [] >> steptac image_run 15 >>
+  qmatch_goalsub_abbrev_tac `bexec _ env TH m` >> mp_tac (Q.INST [`th` |-> `TH`] image_run) >>
+  (impl_tac >- (asm_simp_tac kss [Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> fs[image_ok_def])) >> strip_tac >> asm_simp_tac kss [Abbr `TH`] >>
+  qmatch_goalsub_abbrev_tac `th with regs := RR` >> qexists_tac `RR` >>
+  asm_simp_tac kss [Abbr `RR`, combinTheory.APPLY_UPDATE_THM, cstep_def, wordsTheory.word_add_n2w, pixst_def] >>
+  rpt strip_tac >> qpat_x_assum `!r. r < 28 /\ _ ==> _` (qspec_then `r` mp_tac) >>
+  (impl_tac >- decide_tac) >> `18 <> r` by decide_tac >> asm_simp_tac kss [combinTheory.APPLY_UPDATE_THM]);
+
 (* One step of the loop: the command at pc, whichever it is, done as the specification's cstep does it. *)
-val step_run = prove(``cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok c /\
+val step_run = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [c] /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ cmd_ok c /\
     pc + LENGTH (enc c) <= LENGTH cw /\ (!i. i < LENGTH (enc c) ==> EL (pc + i) cw = EL i (enc c)) ==>
     ?r'. bexec rk_step env th m = (th with regs := r', m) /\
-         pixst (th with regs := r') px py (pc + LENGTH (enc c)) (FST (cstep px py (p, mode) c)) (SND (cstep px py (p, mode) c)) /\
-         !r. 18 < r ==> r' r = th.regs r``,
-  Cases_on `c` >> FIRST (map MATCH_ACCEPT_TAC [step_clear, step_blend, step_rect, step_tri]));
+         pixst (th with regs := r') px py (pc + LENGTH (enc c)) (FST (cstep src px py (p, mode) c)) (SND (cstep src px py (p, mode) c)) /\
+         !r. 18 < r /\ r < 28 ==> r' r = th.regs r``,
+  Cases_on `c` >> FIRST (map MATCH_ACCEPT_TAC [step_clear, step_blend, step_rect, step_tri, step_image]));
 
 (* ---- The commands ---- *)
 
@@ -311,35 +599,37 @@ val clen_def = Define `clen cs = SUM (MAP (\c. LENGTH (enc c)) cs)`;
 val pixst_setreg = prove(``r <> 3 /\ r <> 4 /\ r <> 5 /\ r <> 10 /\ r <> 11 /\ r <> 16 /\ r <> 17 ==>
    (pixst (setreg r v th) px py pc p mode <=> pixst th px py pc p mode)``,
   rw[pixst_def, setreg_def, combinTheory.APPLY_UPDATE_THM]);
+val srcs_cons = prove(``srcs_ok l (c :: cs) <=> srcs_ok l [c] /\ srcs_ok l cs``, simp[srcs_ok_def]);
 val clen_cons = prove(``clen [] = 0 /\ clen (c :: cs) = LENGTH (enc c) + clen cs``, simp[clen_def]);
 (* The loop: every command, in order, done as the specification's fold does it. *)
-val loop_run = prove(``!cs pc p mode th i. cmdbuf env m cw /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\
+val loop_run = prove(``!cs pc p mode th i. cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) cs /\ pixst th px py pc p mode /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\
     cmds_at cw pc cs ==>
     ?r'. liter 22 (\(th, m). bexec rk_step env th m) (LENGTH cs) i (th, m) = (th with regs := r', m) /\
-         pixst (th with regs := r') px py (pc + clen cs) (FST (FOLDL (cstep px py) (p, mode) cs))
-           (SND (FOLDL (cstep px py) (p, mode) cs)) /\
-         !r. 18 < r /\ r <> 22 ==> r' r = th.regs r``,
+         pixst (th with regs := r') px py (pc + clen cs) (FST (FOLDL (cstep src px py) (p, mode) cs))
+           (SND (FOLDL (cstep src px py) (p, mode) cs)) /\
+         !r. 18 < r /\ r < 28 /\ r <> 22 ==> r' r = th.regs r``,
   Induct >- (rw[liter_def, clen_cons] >> qexists_tac `th.regs` >>
       `th with regs := th.regs = th` by simp[gpuMachineTheory.thread_component_equality] >> asm_rewrite_tac []) >>
-  rpt gen_tac >> rewrite_tac [cmds_at_def, listTheory.LENGTH, liter_def, clen_cons, listTheory.FOLDL] >> strip_tac >>
+  rpt gen_tac >> rewrite_tac [cmds_at_def, listTheory.LENGTH, liter_def, clen_cons, listTheory.FOLDL] >> once_rewrite_tac [srcs_cons] >> strip_tac >>
   qabbrev_tac `th1 = setreg 22 (n2w i) th` >>
   `pixst th1 px py pc p mode` by simp[Abbr `th1`, pixst_setreg] >>
   qspecl_then [`th1`, `h`] mp_tac (Q.GENL [`th`, `c`] step_run) >>
   (impl_tac >- (rpt conj_tac >> TRY (first_assum ACCEPT_TAC))) >>
   strip_tac >> simp_tac std_ss [] >> asm_rewrite_tac [] >>
-  qabbrev_tac `st = cstep px py (p, mode) h` >>
+  qabbrev_tac `st = cstep src px py (p, mode) h` >>
   `SND st <= 1` by (simp[Abbr `st`] >> irule cstep_mode >> simp[]) >>
   first_x_assum (qspecl_then [`pc + LENGTH (enc h)`, `FST st`, `SND st`, `th1 with regs := r'`, `i + 1`] mp_tac) >>
-  (impl_tac >- simp[]) >> strip_tac >>
+  (impl_tac >- fs[]) >> strip_tac >>
   `th1 with <|regs := r''; regs := r'|> = th with regs := r''` by simp[Abbr `th1`, setreg_def, gpuMachineTheory.thread_component_equality] >>
   `pc + (LENGTH (enc h) + clen cs) = pc + LENGTH (enc h) + clen cs` by decide_tac >>
   qexists_tac `r''` >> fs[] >>
   rpt strip_tac >> res_tac >> fs[Abbr `th1`, setreg_def, combinTheory.APPLY_UPDATE_THM]);
 
 (* What the specification's decoder accepts is commands, each well formed, encoded one after another. *)
+val w2n_lt32 = prove(``w2n (x : word32) < 4294967296``, mp_tac (INST_TYPE [alpha |-> ``:32``] wordsTheory.w2n_lt) >> simp[]);
 val dcmds_cons = prove(``dcmds (SUC n) ws = SOME cs ==>
    ?c rest cs'. cs = c :: cs' /\ ws = enc c ++ rest /\ cmd_ok c /\ dcmds n rest = SOME cs'``,
-  simp[dcmds_def] >> BasicProvers.EVERY_CASE_TAC >> rw[] >> fs[enc_def, cmd_ok_def, max_side_def, max_fixed_def]);
+  simp[dcmds_def] >> BasicProvers.EVERY_CASE_TAC >> rw[] >> fs[enc_def, cmd_ok_def, max_side_def, max_fixed_def, w2n_lt32]);
 val dcmds_at = prove(``!n ws cs pc cw. dcmds n ws = SOME cs /\ (!i. i < LENGTH ws ==> EL (pc + i) cw = EL i ws) /\ pc + LENGTH ws <= LENGTH cw ==>
    cmds_at cw pc cs /\ LENGTH cs = n /\ clen cs = LENGTH ws``,
   Induct >- (rw[dcmds_def] >> fs[cmds_at_def, clen_cons]) >>
@@ -365,10 +655,11 @@ val urem_n2w = prove(``0 < w /\ a < 4294967296 /\ w < 4294967296 ==> urem (n2w a
 val udiv_n2w = prove(``0 < w /\ a < 4294967296 /\ w < 4294967296 ==> udiv (n2w a) (n2w w : word32) = n2w (a DIV w)``,
   rw[udiv_def, wordsTheory.word_div_def] >> fs[]);
 (* One thread of the kernel, run to its end: its pixel, if it has one, as the specification draws it, and nothing else. *)
-val raster_thread = prove(``cmdbuf env m cw /\ decode cw = SOME (w, h, cs) /\ env.bounds = [LENGTH cs] /\ 1 < LENGTH env.handles /\
+val raster_thread = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) cs /\ decode cw = SOME (w, h, cs) /\
+   env.bounds = [LENGTH cs] /\ 1 < LENGTH env.handles /\
    env.sizes (EL 1 env.handles) = w * h /\ th.tid = u /\ u < 4294967296 ==>
    SND (bexec raster env th m) =
-     if u < w * h then (G (EL 1 env.handles) u =+ pixel cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))) m else m``,
+     if u < w * h then (G (EL 1 env.handles) u =+ pixel src cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))) m else m``,
   strip_tac >> drule decode_facts >> strip_tac >>
   map_every (fn k => mp_tac (Q.INST [`j` |-> k] load_cmd) >> (impl_tac >- (simp[] >> decide_tac)) >> strip_tac) [`3`, `4`] >>
   `w * h <= 2048 * 2048` by (irule LESS_MONO_MULT2 >> simp[]) >>
@@ -386,9 +677,9 @@ val raster_thread = prove(``cmdbuf env m cw /\ decode cw = SOME (w, h, cs) /\ en
   qmatch_goalsub_abbrev_tac `liter 22 _ _ 0 (TH, m)` >>
   qspecl_then [`cs`, `5`, `m (G (EL 1 env.handles) u)`, `0`, `TH`, `0`]  mp_tac
     (Q.INST [`px` |-> `u MOD w`, `py` |-> `u DIV w`] loop_run) >>
-  impl_tac >- (simp[Abbr `TH`, pixst_def, combinTheory.APPLY_UPDATE_THM]) >> strip_tac >>
+  impl_tac >- (fs[Abbr `TH`, pixst_def, combinTheory.APPLY_UPDATE_THM]) >> strip_tac >>
   asm_simp_tac kss [] >>
-  `r' 19 = n2w u /\ r' 3 = pixel cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))` by
+  `r' 19 = n2w u /\ r' 3 = pixel src cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))` by
      (fs[pixst_def, pixel_def] >> first_x_assum (qspec_then `19` mp_tac) >> simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM]) >>
   asm_simp_tac kss [] >> `TH.regs 19 = n2w u` by simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> asm_simp_tac kss []);
 
@@ -397,12 +688,13 @@ val raster_thread = prove(``cmdbuf env m cw /\ decode cw = SOME (w, h, cs) /\ en
 val raster_bf = prove(``barrier_free raster``, EVAL_TAC);
 
 (* Every thread keeps the invariant: commands as they were, the image drawn below the thread, and nothing else touched. *)
-val raster_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hc <> hi /\
+val raster_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hc <> hi /\ hs < LENGTH bufs /\ hs <> hi /\
+   LENGTH (EL hs bufs) < 4294967296 /\ srcs_ok (LENGTH (EL hs bufs)) cs /\
    EL hc bufs = cw /\ LENGTH (EL hi bufs) = w * h /\ N < 4294967296 /\
-   env.handles = [hc; hi] /\ env.sizes = buf_size bufs /\ env.bounds = [LENGTH cs] ==>
+   env.handles = [hc; hi; hs] /\ env.sizes = buf_size bufs /\ env.bounds = [LENGTH cs] ==>
    runs env raster_kernel N (\u (m : aloc -> word32).
      (!i. i < LENGTH cw ==> m (G hc i) = EL i cw) /\
-     (!v. v < w * h ==> m (G hi v) = if v < u then pixel cs (v MOD w) (v DIV w) (EL v (EL hi bufs)) else EL v (EL hi bufs)) /\
+     (!v. v < w * h ==> m (G hi v) = if v < u then pixel (EL hs bufs) cs (v MOD w) (v DIV w) (EL v (EL hi bufs)) else EL v (EL hi bufs)) /\
      (!a. (!v. a <> G hi v) ==> m a = buf_mem bufs a))``,
   rw[runs_def] >>
   qspecl_then [`raster`, `init_thread raster_kernel u`, `m`, `[]`] mp_tac bexec_steps >>
@@ -410,7 +702,9 @@ val raster_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 
      by simp[init_thread_def, raster_kernel_def, gpuMachineTheory.thread_component_equality] >>
   simp[raster_bf] >> strip_tac >> first_assum (irule_at Any) >> simp[] >>
   `cmdbuf env m (EL hc bufs)` by fs[cmdbuf_def, buf_size_def, gpuMachineTheory.buf_mem_def] >>
-  mp_tac (Q.INST [`cw` |-> `EL hc bufs`, `th` |-> `init_thread raster_kernel u`] raster_thread) >>
+  `srcbuf env m (EL hs bufs)` by (fs[srcbuf_def, buf_size_def] >> rpt strip_tac >>
+     qpat_x_assum `!a. (!v. a <> G hi v) ==> _` (qspec_then `G hs i` mp_tac) >> simp[gpuMachineTheory.buf_mem_def]) >>
+  mp_tac (Q.INST [`cw` |-> `EL hc bufs`, `th` |-> `init_thread raster_kernel u`, `src` |-> `EL hs bufs`] raster_thread) >>
   (impl_tac >- fs[init_thread_def, buf_size_def]) >> disch_then SUBST1_TAC >>
   `EL 1 env.handles = hi` by (asm_rewrite_tac [] >> EVAL_TAC) >>
   asm_rewrite_tac [] >> `h * w = w * h` by simp[] >> pop_assum SUBST_ALL_TAC >>
@@ -419,20 +713,21 @@ val raster_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 
 (* The raster kernel draws what the specification says: dispatched over at least one thread per pixel, on a command buffer the
    checker passes and an image of its size, it leaves every buffer as it was but the image, which becomes draw's. *)
 Theorem raster_correct:
-  decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hc <> hi /\
+  decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hc <> hi /\ hs < LENGTH bufs /\ hs <> hi /\
+   LENGTH (EL hs bufs) < 4294967296 /\ srcs_ok (LENGTH (EL hs bufs)) cs /\
    EL hc bufs = cw /\ LENGTH (EL hi bufs) = w * h /\ 0 < gs /\ w * h <= ngroups * gs /\ ngroups * gs < 4294967296 ==>
-   dispatch raster_kernel bufs [hc; hi] [LENGTH cs] ngroups gs = LUPDATE (draw w h cs (EL hi bufs)) hi bufs
+   dispatch raster_kernel bufs [hc; hi; hs] [LENGTH cs] ngroups gs = LUPDATE (draw (EL hs bufs) w h cs (EL hi bufs)) hi bufs
 Proof
-  (strip_tac >> qabbrev_tac `env = denv raster_kernel bufs [hc; hi] [LENGTH cs] ngroups gs` >>
+  (strip_tac >> qabbrev_tac `env = denv raster_kernel bufs [hc; hi; hs] [LENGTH cs] ngroups gs` >>
   qabbrev_tac `img = EL hi bufs` >>
   qabbrev_tac `Q = \u (m : aloc -> word32).
      (!i. i < LENGTH cw ==> m (G hc i) = EL i cw) /\
-     (!v. v < w * h ==> m (G hi v) = if v < u then pixel cs (v MOD w) (v DIV w) (EL v img) else EL v img) /\
+     (!v. v < w * h ==> m (G hi v) = if v < u then pixel (EL hs bufs) cs (v MOD w) (v DIV w) (EL v img) else EL v img) /\
      (!a. (!v. a <> G hi v) ==> m a = buf_mem bufs a)` >>
-  qspecl_then [`raster_kernel`, `bufs`, `[hc; hi]`, `[LENGTH cs]`, `ngroups`, `gs`, `env`, `Q`]
+  qspecl_then [`raster_kernel`, `bufs`, `[hc; hi; hs]`, `[LENGTH cs]`, `ngroups`, `gs`, `env`, `Q`]
     mp_tac (Q.GENL [`kern`, `bufs`, `handles`, `bounds`, `ngroups`, `gs`, `env`, `Q`] barrier_free_dispatch) >>
   impl_tac)
-  >- (`env.handles = [hc; hi] /\ env.sizes = buf_size bufs /\ env.bounds = [LENGTH cs]` by simp[Abbr `env`, denv_def] >>
+  >- (`env.handles = [hc; hi; hs] /\ env.sizes = buf_size bufs /\ env.bounds = [LENGTH cs]` by simp[Abbr `env`, denv_def] >>
   rpt conj_tac
   >- fs[markerTheory.Abbrev_def]
   >- simp[raster_kernel_def, raster_bf]

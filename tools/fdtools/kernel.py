@@ -46,7 +46,8 @@ def raster(named=False):
     R = Regs()
     # The registers the kernels had before images, first and in their order, so the proofs' register numbers stay put: raster's,
     # then the tiled kernel's further ones, then the image command's.
-    for n in ('col inv q p mode pc x0 y0 x1 y1 px py y2 x2 a tmp cy cx op t w h i ts tw tile lo hi').split(): R.num(n)
+    for n in ('col inv q p mode pc x0 y0 x1 y1 px py y2 x2 a tmp cy cx op t w h i ts tw tile lo hi '
+              'u sx0 ix0 fx sx1 ix1 v sy0 iy0 fy sy1 iy1 off stride t00 t10 t01 t11 c0 c1 c2 c3 filt opa').split(): R.num(n)
     parts = {}
     def set_(name, e): return ('Set', R.num(name), e)
     def load(name, buf, e): return ('Load', R.num(name), buf, e)
@@ -108,16 +109,17 @@ def raster(named=False):
                    *[set_('c%d' % i, mix(i)) for i in range(4)])
     nearest = seq(load('t00', SRCS, b(ADD, R['off'], b(ADD, b(MUL, b(UDIV, R['v'], c(256)), R['stride']), b(UDIV, R['u'], c(256))))),
                   *[set_('c%d' % i, chan(R['t00'], i)) for i in range(4)])
+    shade = seq(*[set_('c%d' % i, b(UDIV, b(ADD, b(MUL, R['c%d' % i], R['opa']), c(127)), c(255))) for i in range(4)],
+                *[iff(b(ULT, R['c3'], R['c%d' % i]), set_('c%d' % i, R['c3'])) for i in range(3)],
+                set_('col', b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))),
+                paint)
     image = seq(arg('off', 1), arg('stride', 4), arg('x0', 5), arg('y0', 6), arg('x1', 7), arg('y1', 8),
                 arg('sx0', 9), arg('sy0', 10), arg('sx1', 11), arg('sy1', 12), arg('filt', 13), arg('opa', 14),
                 iff(b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], R['x1'])),
                          b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], R['y1']))), seq(
                     set_('u', coord('x0', 'x1', 'sx0', 'sx1', 'px')), set_('v', coord('y0', 'y1', 'sy0', 'sy1', 'py')),
                     iff(b(EQ, R['filt'], c(1)), bilinear, nearest),
-                    *[set_('c%d' % i, b(UDIV, b(ADD, b(MUL, R['c%d' % i], R['opa']), c(127)), c(255))) for i in range(4)],
-                    *[iff(b(ULT, R['c3'], R['c%d' % i]), set_('c%d' % i, R['c3'])) for i in range(3)],
-                    set_('col', b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))),
-                    paint)),
+                    shade)),
                 set_('pc', b(ADD, R['pc'], c(15))))
 
     clear = seq(arg('col', 1), set_('p', R['col']), set_('pc', b(ADD, R['pc'], c(2))))
@@ -131,7 +133,7 @@ def raster(named=False):
                                iff(b(EQ, R['op'], c(5)), image))))))
 
     parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
-                 image=image, step=step)
+                 shade=shade, image=image, step=step)
     body = seq(set_('t', ('GlobalId',)),
                load('w', CMDS, c(3)), load('h', CMDS, c(4)),
                iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
@@ -235,7 +237,7 @@ def hol_s(s, ind=0, names=()):
     raise ValueError(k)
 
 
-ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'bilinear', 'nearest', 'image', 'step']
+ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'step']
 
 
 def hol_theory():
