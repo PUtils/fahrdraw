@@ -106,7 +106,7 @@ val bins_sound = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /
           impl_tac >- decide_tac >> disch_then SUBST1_TAC >> asm_rewrite_tac []) >>
       `w2n (n2w (FST (EL j ps)) : word32) = FST (EL j ps)` by fs[wordsTheory.w2n_n2w] >>
       asm_rewrite_tac [])
-  >> (rw[] >> irule pixel_filter >> simp[]));
+  >> (rw[] >> TRY (irule pixel_filter >> simp[] >> NO_TAC) >> fs[srcs_ok_def] >> irule listTheory.EVERY_FILTER_IMP >> simp[]));
 
 Theorem bins_sound = bins_sound;
 
@@ -115,9 +115,10 @@ Theorem tiled_draws:
   decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ 0 < ts /\ ts <= 2048 /\
   L = MAX_LIST (MAP LENGTH (blists ts w h cs)) /\ LENGTH (bins ts w h cs) + L < 4294967296 /\
   hc < LENGTH bufs /\ hi < LENGTH bufs /\ hb < LENGTH bufs /\ hc <> hi /\ hb <> hi /\
+  hs < LENGTH bufs /\ hs <> hi /\ LENGTH (EL hs bufs) < 4294967296 /\ srcs_ok (LENGTH (EL hs bufs)) cs /\
   EL hc bufs = cw /\ EL hb bufs = bins ts w h cs /\ LENGTH (EL hi bufs) = w * h /\
   0 < gs /\ w * h <= ngroups * gs /\ ngroups * gs < 4294967296 ==>
-  dispatch tiled_kernel bufs [hc; hi; hb] [L] ngroups gs = LUPDATE (draw w h cs (EL hi bufs)) hi bufs
+  dispatch tiled_kernel bufs [hc; hi; hs; hb] [L] ngroups gs = LUPDATE (draw (EL hs bufs) w h cs (EL hi bufs)) hi bufs
 Proof
   strip_tac >> mp_tac (Q.INST [`bw` |-> `bins ts w h cs`, `tw` |-> `ntiles ts w`] tiled_correct) >>
   impl_tac >- (fs[] >> irule bins_sound >> fs[]) >> simp[]

@@ -73,19 +73,21 @@ val touches_def = Define `
   touches ts tx ty (Rect x0 y0 x1 y1 c) = (x0 < (tx + 1) * ts /\ tx * ts < x1 /\ y0 < (ty + 1) * ts /\ ty * ts < y1) /\
   touches ts tx ty (Tri x0 y0 x1 y1 x2 y2 c) =
     (MIN x0 (MIN x1 x2) <= 16 * ((tx + 1) * ts - 1) + 8 /\ 16 * (tx * ts) + 8 <= MAX x0 (MAX x1 x2) /\
-     MIN y0 (MIN y1 y2) <= 16 * ((ty + 1) * ts - 1) + 8 /\ 16 * (ty * ts) + 8 <= MAX y0 (MAX y1 y2))`;
+     MIN y0 (MIN y1 y2) <= 16 * ((ty + 1) * ts - 1) + 8 /\ 16 * (ty * ts) + 8 <= MAX y0 (MAX y1 y2)) /\
+  touches ts tx ty (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
+    (dx0 < (tx + 1) * ts /\ tx * ts < dx1 /\ dy0 < (ty + 1) * ts /\ ty * ts < dy1)`;
 val in_tile = prove(``0 < ts ==> (p DIV ts) * ts <= p /\ p < (p DIV ts + 1) * ts /\ p <= (p DIV ts + 1) * ts - 1``,
   strip_tac >> qspec_then `ts` mp_tac arithmeticTheory.DIVISION >> simp[] >> disch_then (qspec_then `p` strip_assume_tac) >>
   `p MOD ts < ts` by simp[] >> rpt conj_tac >> decide_tac);
-val skip = prove(``0 < ts /\ ~touches ts (px DIV ts) (py DIV ts) c ==> cstep px py (p, m) c = (p, m)``,
+val skip = prove(``0 < ts /\ ~touches ts (px DIV ts) (py DIV ts) c ==> cstep src px py (p, m) c = (p, m)``,
   strip_tac >> mp_tac (Q.INST [`p` |-> `px`] in_tile) >> mp_tac (Q.INST [`p` |-> `py`] in_tile) >> asm_rewrite_tac[] >> rpt strip_tac >>
   Cases_on `c` >> fs[touches_def, cstep_def] >> rw[] >> TRY decide_tac >>
   rename1 `covers (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) px py` >> drule covers_box >> strip_tac >>
   fs[arithmeticTheory.MIN_DEF, arithmeticTheory.MAX_DEF] >> rw[] >> fs[] >> rpt (qpat_x_assum `_ \/ _` mp_tac) >> rw[] >> decide_tac);
 val fold_filter = prove(``!cs st. 0 < ts ==>
-   FOLDL (cstep px py) st (FILTER (touches ts (px DIV ts) (py DIV ts)) cs) = FOLDL (cstep px py) st cs``,
+   FOLDL (cstep src px py) st (FILTER (touches ts (px DIV ts) (py DIV ts)) cs) = FOLDL (cstep src px py) st cs``,
   Induct >> rw[] >> PairCases_on `st` >> metis_tac[skip]);
-val pixel_filter = prove(``0 < ts ==> pixel (FILTER (touches ts (px DIV ts) (py DIV ts)) cs) px py p = pixel cs px py p``,
+val pixel_filter = prove(``0 < ts ==> pixel src (FILTER (touches ts (px DIV ts) (py DIV ts)) cs) px py p = pixel src cs px py p``,
   rw[pixel_def, fold_filter]);
 
 val evc = TOP_DEPTH_CONV (fn t => if is_comb t andalso null (free_vars t) andalso
@@ -97,18 +99,18 @@ val run_rw = [bexec_def, eval_def, binop_def, setreg_def, combinTheory.APPLY_UPD
 val cmd_at_def = Define `cmd_at cw pc c <=> cmd_ok c /\ pc + LENGTH (enc c) <= LENGTH cw /\
   !i. i < LENGTH (enc c) ==> EL (pc + i) cw = EL i (enc c)`;
 val binbuf_def = Define `binbuf env (m : aloc -> word32) (bw : word32 list) <=>
-  2 < LENGTH env.handles /\ env.sizes (EL 2 env.handles) = LENGTH bw /\ LENGTH bw < 4294967296 /\
-  !i. i < LENGTH bw ==> m (G (EL 2 env.handles) i) = EL i bw`;
-val tbody_def = Define `tbody = If (Bin ULt (Bin IAdd (Reg 26) (Reg 22)) (Reg 27)) (Seq (Load 5 (Buf 2) (Bin IAdd (Reg 26) (Reg 22))) rk_step) Skip`;
+  3 < LENGTH env.handles /\ env.sizes (EL 3 env.handles) = LENGTH bw /\ LENGTH bw < 4294967296 /\
+  !i. i < LENGTH bw ==> m (G (EL 3 env.handles) i) = EL i bw`;
+val tbody_def = Define `tbody = If (Bin ULt (Bin IAdd (Reg 26) (Reg 22)) (Reg 27)) (Seq (Load 5 (Buf 3) (Bin IAdd (Reg 26) (Reg 22))) rk_step) Skip`;
 val titer_skip = prove(``th.regs 26 = n2w lo /\ th.regs 27 = n2w hi /\ hi <= lo + i /\ lo + i < 4294967296 /\ hi < 4294967296 ==>
    bexec tbody env (setreg 22 (n2w i) th) m = (setreg 22 (n2w i) th, m)``,
   strip_tac >> simp_tac kss ([tbody_def, wordsTheory.word_add_n2w] @ run_rw) >> asm_simp_tac kss [setreg_def, combinTheory.APPLY_UPDATE_THM, wordsTheory.word_add_n2w, lo_w, b2w_ne] >>
   simp[]);
-val titer_step = prove(``cmdbuf env m cw /\ binbuf env m bw /\ pixst th px py pc p mode /\ th.regs 26 = n2w lo /\ th.regs 27 = n2w hi /\
+val titer_step = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) [c] /\ binbuf env m bw /\ pixst th px py pc p mode /\ th.regs 26 = n2w lo /\ th.regs 27 = n2w hi /\
    px < 2048 /\ py < 2048 /\ mode <= 1 /\ lo + i < hi /\ hi <= LENGTH bw /\ cmd_at cw (w2n (EL (lo + i) bw)) c ==>
    ?r'. bexec tbody env (setreg 22 (n2w i) th) m = (th with regs := r', m) /\
-        pixst (th with regs := r') px py (w2n (EL (lo + i) bw) + LENGTH (enc c)) (FST (cstep px py (p, mode) c)) (SND (cstep px py (p, mode) c)) /\
-        r' 22 = n2w i /\ !r. 18 < r /\ r <> 22 ==> r' r = th.regs r``,
+        pixst (th with regs := r') px py (w2n (EL (lo + i) bw) + LENGTH (enc c)) (FST (cstep src px py (p, mode) c)) (SND (cstep src px py (p, mode) c)) /\
+        r' 22 = n2w i /\ !r. 18 < r /\ r < 28 /\ r <> 22 ==> r' r = th.regs r``,
   strip_tac >> `lo + i < 4294967296 /\ hi < 4294967296 /\ lo + i < LENGTH bw` by fs[binbuf_def] >>
   qabbrev_tac `th1 = setreg 5 (EL (lo + i) bw) (setreg 22 (n2w i) th)` >>
   `bexec tbody env (setreg 22 (n2w i) th) m = bexec rk_step env th1 m` by
@@ -119,7 +121,7 @@ val titer_step = prove(``cmdbuf env m cw /\ binbuf env m bw /\ pixst th px py pc
   `pixst th1 px py (w2n (EL (lo + i) bw)) p mode` by fs[Abbr `th1`, pixst_def, setreg_def, combinTheory.APPLY_UPDATE_THM] >>
   mp_tac (Q.INST [`th` |-> `th1`, `pc` |-> `w2n (EL (lo + i) (bw : word32 list))`] step_run) >> impl_tac >- (fs[cmd_at_def] >> NO_TAC) >> strip_tac >>
   `th1 with regs := r' = th with regs := r'` by simp[Abbr `th1`, setreg_def, gpuMachineTheory.thread_component_equality] >>
-  qexists_tac `r'` >> fs[] >> `th1.regs 22 = n2w i /\ !r. 18 < r /\ r <> 22 ==> th1.regs r = th.regs r` by
+  qexists_tac `r'` >> fs[] >> `th1.regs 22 = n2w i /\ !r. 18 < r /\ r < 28 /\ r <> 22 ==> th1.regs r = th.regs r` by
     simp[Abbr `th1`, setreg_def, combinTheory.APPLY_UPDATE_THM] >>
   fs[] >> rpt strip_tac >> res_tac >> fs[]);
 
@@ -133,12 +135,12 @@ val tloop_skips = prove(``!k i th. th.regs 26 = n2w lo /\ th.regs 27 = n2w hi /\
   simp[] >> first_x_assum (qspecl_then [`i + 1`, `setreg 22 (n2w i) th`] mp_tac) >>
   impl_tac >- simp[setreg_def, combinTheory.APPLY_UPDATE_THM] >> strip_tac >> qexists_tac `r'` >>
   fs[setreg_def, gpuMachineTheory.thread_component_equality, combinTheory.APPLY_UPDATE_THM]);
-val tloop_steps = prove(``!k i th pc p mode. cmdbuf env m cw /\ binbuf env m bw /\ pixst th px py pc p mode /\ th.regs 26 = n2w lo /\
+val tloop_steps = prove(``!k i th pc p mode. cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) sel /\ binbuf env m bw /\ pixst th px py pc p mode /\ th.regs 26 = n2w lo /\
    th.regs 27 = n2w hi /\ px < 2048 /\ py < 2048 /\ mode <= 1 /\ lo <= hi /\ hi <= LENGTH bw /\ i + k = hi - lo /\
    LENGTH sel = hi - lo /\ (!j. j < hi - lo ==> cmd_at cw (w2n (EL (lo + j) bw)) (EL j sel)) ==>
    ?r' pc'. liter 22 (\(th, m). bexec tbody env th m) k i (th, m) = (th with regs := r', m) /\
-     pixst (th with regs := r') px py pc' (FST (FOLDL (cstep px py) (p, mode) (DROP i sel))) (SND (FOLDL (cstep px py) (p, mode) (DROP i sel))) /\
-     !r. 18 < r /\ r <> 22 ==> r' r = th.regs r``,
+     pixst (th with regs := r') px py pc' (FST (FOLDL (cstep src px py) (p, mode) (DROP i sel))) (SND (FOLDL (cstep src px py) (p, mode) (DROP i sel))) /\
+     !r. 18 < r /\ r < 28 /\ r <> 22 ==> r' r = th.regs r``,
   Induct
   >- (rpt strip_tac >> `DROP i sel = []` by (irule listTheory.DROP_LENGTH_TOO_LONG >> decide_tac) >> simp[liter_def] >>
       qexists_tac `th.regs` >> qexists_tac `pc` >>
@@ -146,11 +148,12 @@ val tloop_steps = prove(``!k i th pc p mode. cmdbuf env m cw /\ binbuf env m bw 
   rpt strip_tac >> `i < hi - lo /\ lo + i < hi` by decide_tac >>
   `DROP i sel = EL i sel :: DROP (i + 1) sel` by simp[rich_listTheory.DROP_EL_CONS] >>
   first_assum (qspec_then `i` mp_tac) >> impl_tac >- fs[] >> strip_tac >>
+  `srcs_ok (LENGTH src) [EL i sel]` by (fs[srcs_ok_def, listTheory.EVERY_EL] >> first_x_assum irule >> decide_tac) >>
   mp_tac (Q.INST [`c` |-> `EL i (sel : cmd list)`] titer_step) >> impl_tac >- (fs[] >> metis_tac[]) >> strip_tac >>
-  `SND (cstep px py (p, mode) (EL i sel)) <= 1` by (irule cstep_mode >> fs[cmd_at_def]) >>
+  `SND (cstep src px py (p, mode) (EL i sel)) <= 1` by (irule cstep_mode >> fs[cmd_at_def]) >>
   simp[liter_def] >>
   first_x_assum (qspecl_then [`i + 1`, `th with regs := r'`, `w2n (EL (lo + i) bw) + LENGTH (enc (EL i sel))`,
-                               `FST (cstep px py (p, mode) (EL i sel))`, `SND (cstep px py (p, mode) (EL i sel))`] mp_tac) >>
+                               `FST (cstep src px py (p, mode) (EL i sel))`, `SND (cstep src px py (p, mode) (EL i sel))`] mp_tac) >>
   impl_tac >- fs[] >> strip_tac >> qexists_tac `r''` >> qexists_tac `pc'` >> fs[] >>
   `th with <|regs := r'; regs := r''|> = th with regs := r''` by simp[gpuMachineTheory.thread_component_equality] >> fs[]);
 
@@ -158,7 +161,8 @@ val tidx_def = Define `tidx ts tw px py = (py DIV ts) * tw + px DIV ts`;
 val tile_ok_def = Define `tile_ok ts tw cw (bw : word32 list) L px py cs <=>
   ?lo hi sel. tidx ts tw px py + 5 < LENGTH bw /\ EL (tidx ts tw px py + 4) bw = n2w lo /\ EL (tidx ts tw px py + 5) bw = n2w hi /\
     lo <= hi /\ hi <= LENGTH bw /\ hi - lo <= L /\ LENGTH sel = hi - lo /\
-    (!j. j < hi - lo ==> cmd_at cw (w2n (EL (lo + j) bw)) (EL j sel)) /\ !p. pixel sel px py p = pixel cs px py p`;
+    (!j. j < hi - lo ==> cmd_at cw (w2n (EL (lo + j) bw)) (EL j sel)) /\ (!l. srcs_ok l cs ==> srcs_ok l sel) /\
+    !src p. pixel src sel px py p = pixel src cs px py p`;
 val bins_ok_def = Define `bins_ok ts tw (bw : word32 list) L cw w h cs <=>
   0 < ts /\ ts < 4294967296 /\ tw < 4294967296 /\ 2 <= LENGTH bw /\ EL 0 bw = n2w ts /\ EL 1 bw = n2w tw /\
   LENGTH bw + L < 4294967296 /\ !px py. px < w /\ py < h ==> tile_ok ts tw cw bw L px py cs`;
@@ -166,18 +170,18 @@ val tiled_fold = prove(``tiled = Seq (Set 19 GlobalId) (Seq (Load 20 (Buf 0) (Co
   (If (Bin ULt (Reg 19) (Bin IMul (Reg 20) (Reg 21)))
     (Seq (Set 10 (Bin URem (Reg 19) (Reg 20))) (Seq (Set 11 (Bin UDiv (Reg 19) (Reg 20)))
      (Seq (Set 17 (Bin IAdd (Bin IMul (Reg 10) (Const 16w)) (Const 8w))) (Seq (Set 16 (Bin IAdd (Bin IMul (Reg 11) (Const 16w)) (Const 8w)))
-      (Seq (Load 3 (Buf 1) (Reg 19)) (Seq (Set 4 (Const 0w)) (Seq (Load 23 (Buf 2) (Const 0w)) (Seq (Load 24 (Buf 2) (Const 1w))
+      (Seq (Load 3 (Buf 1) (Reg 19)) (Seq (Set 4 (Const 0w)) (Seq (Load 23 (Buf 3) (Const 0w)) (Seq (Load 24 (Buf 3) (Const 1w))
        (Seq (Set 25 (Bin IAdd (Bin IMul (Bin UDiv (Reg 11) (Reg 23)) (Reg 24)) (Bin UDiv (Reg 10) (Reg 23))))
-        (Seq (Load 26 (Buf 2) (Bin IAdd (Reg 25) (Const 4w))) (Seq (Load 27 (Buf 2) (Bin IAdd (Reg 25) (Const 5w)))
+        (Seq (Load 26 (Buf 3) (Bin IAdd (Reg 25) (Const 4w))) (Seq (Load 27 (Buf 3) (Bin IAdd (Reg 25) (Const 5w)))
          (Seq (Loop 22 0 tbody) (Store (Buf 1) (Reg 19) (Reg 3))))))))))))))
     Skip)))``, rewrite_tac[tiled_def, tbody_def]);
 
 val run_rw3 = wordsTheory.n2w_11 :: run_rw;
-val tiled_thread = prove(``cmdbuf env m cw /\ binbuf env m bw /\ decode cw = SOME (w, h, cs) /\ env.bounds = [L] /\
+val tiled_thread = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGTH src) cs /\ binbuf env m bw /\ decode cw = SOME (w, h, cs) /\ env.bounds = [L] /\
    env.sizes (EL 1 env.handles) = w * h /\ bins_ok ts tw bw L cw w h cs /\ th.tid = u /\ u < 4294967296 ==>
    SND (bexec tiled env th m) =
-     if u < w * h then (G (EL 1 env.handles) u =+ pixel cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))) m else m``,
-  strip_tac >> drule decode_facts >> strip_tac >> `2 < LENGTH env.handles` by fs[binbuf_def] >>
+     if u < w * h then (G (EL 1 env.handles) u =+ pixel src cs (u MOD w) (u DIV w) (m (G (EL 1 env.handles) u))) m else m``,
+  strip_tac >> drule decode_facts >> strip_tac >> `3 < LENGTH env.handles` by fs[binbuf_def] >>
   map_every (fn k => mp_tac (Q.INST [`j` |-> k] load_cmd) >> (impl_tac >- (simp[] >> decide_tac)) >> strip_tac) [`3`, `4`] >>
   `w * h <= 2048 * 2048` by (irule LESS_MONO_MULT2 >> simp[]) >>
   `w * h < 4294967296 /\ w < 4294967296 /\ h < 4294967296` by decide_tac >>
@@ -194,8 +198,8 @@ val tiled_thread = prove(``cmdbuf env m cw /\ binbuf env m bw /\ decode cw = SOM
    LENGTH bw + L < 4294967296 /\ tile_ok ts tw cw bw L px py cs` by (fs[bins_ok_def] >> first_x_assum irule >> fs[Abbr `px`, Abbr `py`]) >>
   qpat_x_assum `tile_ok _ _ _ _ _ _ _ _` (strip_assume_tac o REWRITE_RULE [tile_ok_def]) >>
   qabbrev_tac `t = tidx ts tw px py` >>
-  `!th j. j < LENGTH bw ==> resolve env (th:thread) (Buf 2) j = SOME (G (EL 2 env.handles) j)` by fs[resolve_def, binbuf_def] >>
-  `!j. j < LENGTH bw ==> m (G (EL 2 env.handles) j) = EL j bw` by fs[binbuf_def] >>
+  `!th j. j < LENGTH bw ==> resolve env (th:thread) (Buf 3) j = SOME (G (EL 3 env.handles) j)` by fs[resolve_def, binbuf_def] >>
+  `!j. j < LENGTH bw ==> m (G (EL 3 env.handles) j) = EL j bw` by fs[binbuf_def] >>
   `udiv (n2w py) (n2w ts) * n2w tw + udiv (n2w px) (n2w ts) = (n2w t : word32)` by
      (`py < 4294967296 /\ px < 4294967296` by decide_tac >> simp[udiv_n2w, wordsTheory.word_mul_n2w, wordsTheory.word_add_n2w, Abbr `t`, tidx_def]) >>
   `w2n (n2w t + 4w : word32) = t + 4 /\ w2n (n2w t + 5w : word32) = t + 5` by simp[wordsTheory.word_add_n2w] >>
@@ -212,7 +216,7 @@ val tiled_thread = prove(``cmdbuf env m cw /\ binbuf env m bw /\ decode cw = SOM
   impl_tac >- (fs[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> decide_tac) >> strip_tac >> asm_rewrite_tac [] >>
   `TH.regs 19 = n2w u` by simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >>
   `r'' 3 = r' 3` by (qpat_x_assum `!r. r <> 22 ==> r'' r = _` (qspec_then `3` mp_tac) >> simp[]) >>
-  `r' 3 = pixel cs px py (m (G (EL 1 env.handles) u))` by
+  `r' 3 = pixel src cs px py (m (G (EL 1 env.handles) u))` by
      (qpat_x_assum `pixst _ _ _ _ _ _` mp_tac >> simp[pixst_def] >> strip_tac >> fs[pixel_def] >> metis_tac[pixel_def]) >>
   `(TH with regs := r') with regs := r'' = TH with regs := r''` by simp[gpuMachineTheory.thread_component_equality] >>
   `!th. resolve env (th:thread) (Buf 1) u = SOME (G (EL 1 env.handles) u)` by fs[resolve_def] >>
@@ -220,11 +224,11 @@ val tiled_thread = prove(``cmdbuf env m cw /\ binbuf env m bw /\ decode cw = SOM
 
 val tiled_bf = prove(``barrier_free tiled``, EVAL_TAC);
 val tiled_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hb < LENGTH bufs /\
-   hc <> hi /\ hb <> hi /\ EL hc bufs = cw /\ EL hb bufs = bw /\ LENGTH (EL hi bufs) = w * h /\ N < 4294967296 /\ LENGTH bw < 4294967296 /\
-   bins_ok ts tw bw L cw w h cs /\ env.handles = [hc; hi; hb] /\ env.sizes = buf_size bufs /\ env.bounds = [L] ==>
+   hc <> hi /\ hb <> hi /\ hs < LENGTH bufs /\ hs <> hi /\ LENGTH (EL hs bufs) < 4294967296 /\ srcs_ok (LENGTH (EL hs bufs)) cs /\ EL hc bufs = cw /\ EL hb bufs = bw /\ LENGTH (EL hi bufs) = w * h /\ N < 4294967296 /\ LENGTH bw < 4294967296 /\
+   bins_ok ts tw bw L cw w h cs /\ env.handles = [hc; hi; hs; hb] /\ env.sizes = buf_size bufs /\ env.bounds = [L] ==>
    runs env tiled_kernel N (\u (m : aloc -> word32).
      (!i. i < LENGTH cw ==> m (G hc i) = EL i cw) /\
-     (!v. v < w * h ==> m (G hi v) = if v < u then pixel cs (v MOD w) (v DIV w) (EL v (EL hi bufs)) else EL v (EL hi bufs)) /\
+     (!v. v < w * h ==> m (G hi v) = if v < u then pixel (EL hs bufs) cs (v MOD w) (v DIV w) (EL v (EL hi bufs)) else EL v (EL hi bufs)) /\
      (!a. (!v. a <> G hi v) ==> m a = buf_mem bufs a))``,
   rw[runs_def] >>
   qspecl_then [`tiled`, `init_thread tiled_kernel u`, `m`, `[]`] mp_tac bexec_steps >>
@@ -234,8 +238,10 @@ val tiled_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /
   `cmdbuf env m (EL hc bufs)` by fs[cmdbuf_def, buf_size_def, gpuMachineTheory.buf_mem_def] >>
   `binbuf env m (EL hb bufs)` by
      (fs[binbuf_def, buf_size_def] >> rpt strip_tac >>
-      first_x_assum (qspec_then `G hb i` mp_tac) >> simp[gpuMachineTheory.buf_mem_def]) >>
-  mp_tac (Q.INST [`cw` |-> `EL hc bufs`, `bw` |-> `EL hb bufs`, `th` |-> `init_thread tiled_kernel u`] tiled_thread) >>
+      qpat_x_assum `!a. (!v. a <> G hi v) ==> _` (qspec_then `G hb i` mp_tac) >> simp[gpuMachineTheory.buf_mem_def]) >>
+  `srcbuf env m (EL hs bufs)` by (fs[srcbuf_def, buf_size_def] >> rpt strip_tac >>
+     qpat_x_assum `!a. (!v. a <> G hi v) ==> _` (qspec_then `G hs i` mp_tac) >> simp[gpuMachineTheory.buf_mem_def]) >>
+  mp_tac (Q.INST [`cw` |-> `EL hc bufs`, `bw` |-> `EL hb bufs`, `th` |-> `init_thread tiled_kernel u`, `src` |-> `EL hs bufs`] tiled_thread) >>
   (impl_tac >- fs[init_thread_def, buf_size_def]) >> disch_then SUBST1_TAC >>
   `EL 1 env.handles = hi` by (asm_rewrite_tac [] >> EVAL_TAC) >>
   asm_rewrite_tac [] >> `h * w = w * h` by simp[] >> pop_assum SUBST_ALL_TAC >>
@@ -243,20 +249,21 @@ val tiled_runs = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /
   metis_tac[DECIDE ``!u v:num. ~(v < u) /\ v < u + 1 ==> v = u``, DECIDE ``!u v:num. v < u ==> v < u + 1``, DECIDE ``!u:num. u < u + 1``]);
 
 val tiled_correct = prove(``decode cw = SOME (w, h, cs) /\ LENGTH cw < 4294967296 /\ hc < LENGTH bufs /\ hi < LENGTH bufs /\ hb < LENGTH bufs /\
-   hc <> hi /\ hb <> hi /\ EL hc bufs = cw /\ EL hb bufs = bw /\ bins_ok ts tw bw L cw w h cs /\
+   hc <> hi /\ hb <> hi /\ hs < LENGTH bufs /\ hs <> hi /\ LENGTH (EL hs bufs) < 4294967296 /\ srcs_ok (LENGTH (EL hs bufs)) cs /\
+   EL hc bufs = cw /\ EL hb bufs = bw /\ bins_ok ts tw bw L cw w h cs /\
    LENGTH (EL hi bufs) = w * h /\ 0 < gs /\ w * h <= ngroups * gs /\ ngroups * gs < 4294967296 ==>
-   dispatch tiled_kernel bufs [hc; hi; hb] [L] ngroups gs = LUPDATE (draw w h cs (EL hi bufs)) hi bufs``,
-  (strip_tac >> qabbrev_tac `env = denv tiled_kernel bufs [hc; hi; hb] [L] ngroups gs` >>
+   dispatch tiled_kernel bufs [hc; hi; hs; hb] [L] ngroups gs = LUPDATE (draw (EL hs bufs) w h cs (EL hi bufs)) hi bufs``,
+  (strip_tac >> qabbrev_tac `env = denv tiled_kernel bufs [hc; hi; hs; hb] [L] ngroups gs` >>
   `LENGTH bw < 4294967296` by fs[bins_ok_def] >>
   qabbrev_tac `img = EL hi bufs` >>
   qabbrev_tac `Q = \u (m : aloc -> word32).
      (!i. i < LENGTH cw ==> m (G hc i) = EL i cw) /\
-     (!v. v < w * h ==> m (G hi v) = if v < u then pixel cs (v MOD w) (v DIV w) (EL v img) else EL v img) /\
+     (!v. v < w * h ==> m (G hi v) = if v < u then pixel (EL hs bufs) cs (v MOD w) (v DIV w) (EL v img) else EL v img) /\
      (!a. (!v. a <> G hi v) ==> m a = buf_mem bufs a)` >>
-  qspecl_then [`tiled_kernel`, `bufs`, `[hc; hi; hb]`, `[L]`, `ngroups`, `gs`, `env`, `Q`]
+  qspecl_then [`tiled_kernel`, `bufs`, `[hc; hi; hs; hb]`, `[L]`, `ngroups`, `gs`, `env`, `Q`]
     mp_tac (Q.GENL [`kern`, `bufs`, `handles`, `bounds`, `ngroups`, `gs`, `env`, `Q`] barrier_free_dispatch) >>
   impl_tac)
-  >- (`env.handles = [hc; hi; hb] /\ env.sizes = buf_size bufs /\ env.bounds = [L]` by simp[Abbr `env`, denv_def] >>
+  >- (`env.handles = [hc; hi; hs; hb] /\ env.sizes = buf_size bufs /\ env.bounds = [L]` by simp[Abbr `env`, denv_def] >>
   rpt conj_tac
   >- fs[markerTheory.Abbrev_def]
   >- simp[tiled_kernel_def, tiled_bf]
