@@ -53,13 +53,18 @@ class Refused(Exception):
     pass
 
 
-def image_ok(args, ilen):
-    """Whether an image command's words are valid against a sources buffer of ilen words: a nonempty image of at most MAX_SIDE a side
-    inside the sources, a nonempty source rect inside the image, a destination rect inside the largest image, a filter, an opacity."""
+def image_ok(args):
+    """Whether an image command's fields are valid: a nonempty image of at most MAX_SIDE a side, a nonempty source rect inside the image, a destination rect inside the largest image, a filter, an opacity."""
     off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filt, opa = args
-    return (0 < iw <= MAX_SIDE and 0 < ih <= MAX_SIDE and iw <= stride <= MAX_SIDE and off + (ih - 1) * stride + iw <= ilen and
+    return (0 < iw <= MAX_SIDE and 0 < ih <= MAX_SIDE and iw <= stride <= MAX_SIDE and
             all(0 <= v <= MAX_SIDE for v in (dx0, dy0, dx1, dy1)) and sx0 < sx1 <= iw and sy0 < sy1 <= ih and
             filt in (NEAREST, BILINEAR) and opa <= 255)
+
+
+def image_fits(args, ilen):
+    """Whether an image command's image lies inside a sources buffer of ilen words."""
+    off, iw, ih, stride = args[:4]
+    return off + (ih - 1) * stride + iw <= ilen
 
 
 def check(words, ilen=0):
@@ -83,8 +88,10 @@ def check(words, ilen=0):
             raise Refused('triangle')
         if op == BLEND and args[0] not in (REPLACE, OVER):
             raise Refused('blend mode')
-        if op == IMAGE and not image_ok(args, ilen):
+        if op == IMAGE and not image_ok(args):
             raise Refused('image')
+        if op == IMAGE and not image_fits(args, ilen):
+            raise Refused('sources')
         cmds.append((op,) + tuple(args))
         pc += SIZE[op]
     if pc != len(words):

@@ -4,20 +4,47 @@
 // A command buffer lives in this program's memory one word to a cell, each word a 32-bit value zero-extended, as FahrGPU's
 // interpreter holds buffers: MAGIC, VERSION, count, width, height, then count commands, each an opcode and its words:
 //   1 colour | 2 x0 y0 x1 y1 colour | 3 x0 y0 x1 y1 x2 y2 colour | 4 mode
+//   5 off iw ih stride dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 filter opacity: an image in the sources buffer, drawn over a rect
 // A colour is premultiplied: red, green and blue no more than alpha. Rectangle coordinates are pixels up to 2048, triangle vertices
 // 1/16 pixel below 32768, an image at most 2048 a side, so every value the kernel computes fits its 32 bits.
 //
 // Each entry point works on a control block at k, a cell each:
-//   check: k+0 the buffer's first cell, k+8 how many words; out k+16 the answer, k+24 width, k+32 height, k+40 how many commands
+//   check: k+0 the buffer's first cell, k+8 how many words, k+48 how many words the sources buffer has; out k+16 the answer,
+//          k+24 width, k+32 height, k+40 how many commands
 //   begin: k+0 the buffer, k+8 its room in words, k+16 width, k+24 height; out k+32 the answer, k+40 the words used
-//   emit:  k+0 the buffer, k+8 its room, k+40 the words used, k+48 the opcode, k+56 to k+104 its words; out k+32 the answer
+//   emit:  k+0 the buffer, k+8 its room, k+40 the words used, k+48 the opcode, k+56 to k+160 its words; out k+32 the answer
 //   bins:  in core/bins.pnk
 // An answer is 0 for done, or why not:
 //   1 header  2 size  3 a command missing, cut short or unknown  4 colour not premultiplied  5 rectangle out of range
 //   6 triangle out of range  7 blend mode  8 words after the last command  9 no room in the buffer  11 a tile size not 1 to 2048 (bins)
+//   12 an image out of range  13 an image reaching past the sources
 
-// The command at cell a, with opcode op and z words, all of them in the buffer: 0 if the kernel may run it, or why not.
-fun cmd_ok(1 a, 1 op, 1 z) {
+// The command at cell a, with opcode op and z words, all of them in the buffer: 0 if the kernel may run it with a sources buffer of
+// ilen words, or why not.
+fun cmd_ok(1 a, 1 op, 1 z, 1 ilen) {
+  if (op == 5) {
+    var iw = lds 1 (a + 16);
+    var ih = lds 1 (a + 24);
+    var sd = lds 1 (a + 32);
+    if (iw == 0) { return 12; }
+    if (2048 <+ iw) { return 12; }
+    if (ih == 0) { return 12; }
+    if (2048 <+ ih) { return 12; }
+    if (sd <+ iw) { return 12; }
+    if (2048 <+ sd) { return 12; }
+    if (2048 <+ (lds 1 (a + 40))) { return 12; }
+    if (2048 <+ (lds 1 (a + 48))) { return 12; }
+    if (2048 <+ (lds 1 (a + 56))) { return 12; }
+    if (2048 <+ (lds 1 (a + 64))) { return 12; }
+    if ((lds 1 (a + 88)) <=+ (lds 1 (a + 72))) { return 12; }
+    if (iw <+ (lds 1 (a + 88))) { return 12; }
+    if ((lds 1 (a + 96)) <=+ (lds 1 (a + 80))) { return 12; }
+    if (ih <+ (lds 1 (a + 96))) { return 12; }
+    if (1 <+ (lds 1 (a + 104))) { return 12; }
+    if (255 <+ (lds 1 (a + 112))) { return 12; }
+    if (ilen <+ ((lds 1 (a + 8)) + (((ih - 1) * sd) + iw))) { return 13; }
+    return 0;
+  }
   if (op == 4) {
     if (1 <+ (lds 1 (a + 8))) { return 7; }
     return 0;
@@ -50,12 +77,14 @@ fun csize(1 op) {
   if (op == 2) { return 6; }
   if (op == 3) { return 8; }
   if (op == 4) { return 2; }
+  if (op == 5) { return 15; }
   return 0;
 }
 
 fun check(1 k) {
   var b = lds 1 k;
   var n = lds 1 (k + 8);
+  var ilen = lds 1 (k + 48);
   if (n <+ 5) { return 1; }
   if ((lds 1 b) != 1465009222) { return 1; }
   if ((lds 1 (b + 8)) != 1) { return 1; }
@@ -76,7 +105,7 @@ fun check(1 k) {
     var 1 z = csize(op);
     if (z == 0) { return 3; }
     if (n <+ (pc + z)) { return 3; }
-    r = cmd_ok(a, op, z);
+    r = cmd_ok(a, op, z, ilen);
     if (r != 0) { return r; }
     pc = pc + z;
     i = i + 1;
@@ -115,7 +144,7 @@ fun emit(1 k) {
   var op = lds 1 (k + 48);
   var 1 z = csize(op);
   if (z == 0) { return 3; }
-  var 1 r = cmd_ok(k + 48, op, z);
+  var 1 r = cmd_ok(k + 48, op, z, 4294967295);
   if (r != 0) { return r; }
   if (room <+ used) { return 9; }
   if ((room - used) <+ z) { return 9; }
@@ -131,6 +160,15 @@ fun emit(1 k) {
   if (6 <+ z) {
     st (d + 48), (lds 1 (k + 96));
     st (d + 56), (lds 1 (k + 104));
+  }
+  if (8 <+ z) {
+    st (d + 64), (lds 1 (k + 112));
+    st (d + 72), (lds 1 (k + 120));
+    st (d + 80), (lds 1 (k + 128));
+    st (d + 88), (lds 1 (k + 136));
+    st (d + 96), (lds 1 (k + 144));
+    st (d + 104), (lds 1 (k + 152));
+    st (d + 112), (lds 1 (k + 160));
   }
   st (b + 16), ((lds 1 (b + 16)) + 1);
   st (k + 40), (used + z);

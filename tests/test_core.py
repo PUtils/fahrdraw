@@ -5,13 +5,15 @@ import argparse, os, random, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
 from fdtools import commands as C  # noqa: E402
 from test_raster import scene  # noqa: E402
+from test_image import iscene, image_cmd  # noqa: E402
 
 BIN = os.path.join(os.path.dirname(__file__), '..', 'build', 'fdcore_test')
-REASON = {'header': 1, 'size': 2, 'colour not premultiplied': 4, 'rectangle': 5, 'triangle': 6, 'blend mode': 7, 'trailing words': 8}
+REASON = {'header': 1, 'size': 2, 'colour not premultiplied': 4, 'rectangle': 5, 'triangle': 6, 'blend mode': 7, 'trailing words': 8,
+          'image': 12, 'sources': 13}
 
-def code(words):
+def code(words, ilen):
     try:
-        w, h, cmds = C.check(words)
+        w, h, cmds = C.check(words, ilen)
         return (0, w, h, len(cmds))
     except C.Refused as e:
         r = str(e)
@@ -36,6 +38,8 @@ def op_answer(cmd, used, cap):
     if op == 'rect' and not all(0 <= v <= C.MAX_SIDE for v in args[:4]): return 5
     if op == 'tri' and not all(0 <= v < C.MAX_FIXED for v in args[:6]): return 6
     if op == 'blend' and args[0] not in (0, 1): return 7
+    if op == 'image' and not C.image_ok(args): return 12
+    if op == 'image' and not C.image_fits(args, 0xFFFFFFFF): return 13
     if used + 1 + len(args) > cap: return 9
     return 0
 
@@ -47,11 +51,14 @@ def main():
     r = random.Random(a.seed)
     lines, wants = [], []
     for _ in range(a.count):
-        words, _img = scene(r)
+        if r.random() < 0.5: words, ilen = scene(r)[0], r.choice([0, 1, 100])
+        else:
+            words, _img, src = iscene(r)
+            ilen = r.choice([len(src), len(src), r.randrange(len(src)), 0xFFFFFFFF])
         if r.random() < 0.7: words = mutate(r, words)
-        lines.append('check %d %s' % (len(words), ' '.join(map(str, words))))
-        wants.append(('check', code(words)))
-    ops = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4}
+        lines.append('check %d %d %s' % (ilen, len(words), ' '.join(map(str, words))))
+        wants.append(('check', code(words, ilen)))
+    ops = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5}
     for _ in range(a.count):
         w, h = r.choice([0, 1, r.randrange(1, 64), 2048, 2049]), r.choice([0, 1, r.randrange(1, 64), 2048, 2049])
         cap = r.choice([4, 5, 7, r.randrange(5, 60), 1000])
@@ -61,7 +68,11 @@ def main():
             col = r.choice([C.rgba(r.randrange(256), r.randrange(256), r.randrange(256), r.randrange(256)), r.getrandbits(32)])
             if k < 0.2: cmds.append(('clear', col))
             elif k < 0.45: cmds.append(('rect',) + tuple(r.choice([0, 2047, 2048, 2049, r.randrange(70)]) for _ in range(4)) + (col,))
-            elif k < 0.8: cmds.append(('tri',) + tuple(r.choice([0, 32767, 32768, r.randrange(2000)]) for _ in range(6)) + (col,))
+            elif k < 0.7: cmds.append(('tri',) + tuple(r.choice([0, 32767, 32768, r.randrange(2000)]) for _ in range(6)) + (col,))
+            elif k < 0.85:
+                c = list(image_cmd(r, 40, 40, 200, True))
+                if r.random() < 0.4: c[r.randrange(1, 15)] = r.choice([0, 1, 2, 255, 256, 2048, 2049, 0xFFFFFFFF - 5, 0xFFFFFFFF, r.getrandbits(32)])
+                cmds.append(tuple(c))
             else: cmds.append(('blend', r.choice([0, 1, 2, r.getrandbits(32)])))
         lines.append('encode %d %d %d %s' % (w, h, cap, ' ; '.join(' '.join(map(str, (ops[c[0]],) + c[1:])) for c in cmds)))
         # The reference: begin, then each command the encoder takes.

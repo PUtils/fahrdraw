@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define FD_ABI_VERSION 1    /* bumped only when an existing symbol changes meaning */
+#define FD_ABI_VERSION 2    /* bumped only when an existing symbol changes meaning */
 #define FD_VERSION "0.1.0"
 
 enum {
@@ -34,7 +34,9 @@ enum {
     FD_E_TRAILING = 8,     /* words after the last command */
     FD_E_FULL = 9,         /* no room in the buffer */
     FD_E_STATE = 10,       /* fd_init not called, called twice, or out of memory */
-    FD_E_ARG = 11          /* a null pointer or a size that cannot be, a tile size among them */
+    FD_E_ARG = 11,         /* a null pointer or a size that cannot be, a tile size among them */
+    FD_E_IMAGE = 12,       /* an image out of range: its size, stride, rects, filter or opacity */
+    FD_E_SOURCES = 13      /* an image reaching past the end of the sources buffer fd_check was given */
 };
 
 #define FD_MAX_SIDE 2048     /* pixels a side */
@@ -42,6 +44,8 @@ enum {
 #define FD_MAX_FIXED 32768   /* vertices are 0 <= v < FD_MAX_FIXED, in 1/16 pixel */
 #define FD_REPLACE 0
 #define FD_OVER 1
+#define FD_NEAREST 0
+#define FD_BILINEAR 1
 
 typedef struct fd_buf fd_buf;
 
@@ -62,12 +66,17 @@ int fd_clear(fd_buf *b, uint32_t colour);
 int fd_rect(fd_buf *b, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t colour);
 int fd_tri(fd_buf *b, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t colour);
 int fd_blend(fd_buf *b, uint32_t mode);
+/* The iw x ih image at word off of the sources buffer, row y at off + y * stride, its source rect sx0 <= x < sx1, sy0 <= y < sy1
+   drawn over the pixels dx0 <= x < dx1, dy0 <= y < dy1: sampled at pixel centres, FD_NEAREST or FD_BILINEAR, clamped to the source
+   rect, scaled by opacity / 255, and painted in the current blend mode. */
+int fd_image(fd_buf *b, uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride, uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
+             uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1, uint32_t filter, uint32_t opacity);
 
 /* The buffer's words: how many in *n, and, if out is not null, up to cap of them copied there. */
 int fd_words(const fd_buf *b, uint32_t *out, size_t cap, size_t *n);
 
 /* Whether n words are a command buffer the kernel may run, and if so its shape. */
-int fd_check(const uint32_t *words, size_t n, fd_info *info);
+int fd_check(const uint32_t *words, size_t n, size_t sources, fd_info *info);
 
 /* The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, one bound, the command count. */
 const uint32_t *fd_kernel(size_t *n);

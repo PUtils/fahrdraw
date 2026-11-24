@@ -16,7 +16,7 @@ extern void fd_pk_emit(uint64_t k);
 extern void fd_pk_bins(uint64_t k);
 
 #define MIB (1024ULL * 1024ULL)
-#define BLOCK 128   /* a control block: 16 cells */
+#define BLOCK 176   /* a control block: 22 cells */
 
 struct fd_buf {
     uint8_t *k;     /* its control block in the Pancake memory; its words follow it */
@@ -89,7 +89,7 @@ static int emit(fd_buf *b, uint32_t op, const uint32_t *args, int n) {
     if (!ready) return FD_E_STATE;
     if (b == NULL) return FD_E_ARG;
     put(b->k + 48, op);
-    for (int i = 0; i < 7; i++) put(b->k + 56 + 8 * i, i < n ? args[i] : 0);
+    for (int i = 0; i < 14; i++) put(b->k + 56 + 8 * i, i < n ? args[i] : 0);
     fd_pk_emit((uint64_t)(uintptr_t)b->k);
     return (int)get(b->k + 32);
 }
@@ -104,6 +104,11 @@ int fd_tri(fd_buf *b, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32
     return emit(b, 3, a, 7);
 }
 int fd_blend(fd_buf *b, uint32_t mode) { uint32_t a[] = {mode}; return emit(b, 4, a, 1); }
+int fd_image(fd_buf *b, uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride, uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
+             uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1, uint32_t filter, uint32_t opacity) {
+    uint32_t a[] = {off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity};
+    return emit(b, 5, a, 14);
+}
 
 int fd_words(const fd_buf *b, uint32_t *out, size_t cap, size_t *n) {
     if (!ready) return FD_E_STATE;
@@ -117,7 +122,7 @@ int fd_words(const fd_buf *b, uint32_t *out, size_t cap, size_t *n) {
     return FD_OK;
 }
 
-int fd_check(const uint32_t *words, size_t n, fd_info *info) {
+int fd_check(const uint32_t *words, size_t n, size_t sources, fd_info *info) {
     if (!ready) return FD_E_STATE;
     if (words == NULL && n > 0) return FD_E_ARG;
     uint64_t need = BLOCK + 8ULL * n;
@@ -127,6 +132,7 @@ int fd_check(const uint32_t *words, size_t n, fd_info *info) {
     for (size_t i = 0; i < n; i++) put(w + 8 * i, words[i]);
     put(k, (uint64_t)(uintptr_t)w);
     put(k + 8, n);
+    put(k + 48, sources > 0xFFFFFFFFu ? 0xFFFFFFFFu : sources);
     fd_pk_check((uint64_t)(uintptr_t)k);
     int r = (int)get(k + 16);
     if (r == FD_OK && info != NULL) {

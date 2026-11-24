@@ -10,6 +10,7 @@ sys.path.insert(0, here)
 import fahrdraw  # noqa: E402
 from fdtools import bins as B, commands as C, interp, kernel, reference  # noqa: E402
 from test_raster import scene  # noqa: E402
+from test_image import iscene  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser()
@@ -20,18 +21,20 @@ def main():
     assert fahrdraw.kernel_tiled() == kernel.words(kernel.tiled())
     bad, binnings, jobs, wants = 0, 0, [], []
     for _ in range(a.count):
-        words, img = scene(r)
-        w, h, cmds = C.check(words)
+        if r.random() < 0.5: (words, img), src = scene(r), [0]
+        else: words, img, src = iscene(r)
+        w, h, cmds = C.check(words, len(src))
         b = fahrdraw.Buffer(w, h, len(words))
         for c in cmds:
             op = c[0]
             if op == C.CLEAR: b.clear(c[1])
             elif op == C.RECT: b.rect(*c[1:])
             elif op == C.TRI: b.tri(*c[1:])
+            elif op == C.IMAGE: b.image(*c[1:])
             else: b.blend(c[1])
         for T in (1, 2, 3, 5, 8, 16, 2048, r.randrange(1, 40)):
             got, longest = b.bins(T)
-            want = B.bins(words, T)
+            want = B.bins(words, T, len(src))
             binnings += 1
             if got != want or longest != want[3]: bad += 1
         for T in (0, 2049, 0xFFFFFFFF):
@@ -41,8 +44,8 @@ def main():
             except fahrdraw.FdError as e:
                 bad += e.code != 11
         bw, longest = b.bins(r.choice([1, 2, 4, 7, 16]))
-        jobs.append((words, img, [bw], longest))
-        wants.append(reference.draw(words, img))
+        jobs.append((words, img, [bw], longest, src))
+        wants.append(reference.draw(words, img, src))
     for want, have in zip(wants, interp.run(jobs, kernel.tiled())):
         if have != want: bad += 1
     print('%d binnings and %d tiled images through the library, %d wrong' % (binnings, a.count, bad))
