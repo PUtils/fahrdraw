@@ -44,6 +44,9 @@ def iff(e, s1, s2=SKIP): return ('If', e, s1, s2)
 def raster(named=False):
     """The kernel's body; with named, also its named parts (each a statement of the body, shared, not copied) and the registers."""
     R = Regs()
+    # The registers the kernels had before images, first and in their order, so the proofs' register numbers stay put: raster's,
+    # then the tiled kernel's further ones, then the image command's.
+    for n in ('col inv q p mode pc x0 y0 x1 y1 px py y2 x2 a tmp cy cx op t w h i ts tw tile lo hi').split(): R.num(n)
     parts = {}
     def set_(name, e): return ('Set', R.num(name), e)
     def load(name, buf, e): return ('Load', R.num(name), buf, e)
@@ -253,7 +256,7 @@ def hol_theory():
             'Definition raster_kernel_def:', '  raster_kernel = <| body := raster ; shared := 0 |>', 'End', '']
     tbody, tparts, tregs = tiled(named=True)
     tnamed = [('rk_' + n, tparts[n]) for n in ORDER]
-    new = sorted(((n, r) for n, r in tregs.items() if n not in regs), key=lambda x: x[1])
+    new = sorted(((n, r) for n, r in tregs.items() if n in ('ts', 'tw', 'tile', 'lo', 'hi')), key=lambda x: x[1])
     out += ['(* The tiled kernel: raster\'s step over only the commands its tile\'s list names (buffer 3, the bins). Its further registers: ' +
             ', '.join('%s %d' % (n, r) for n, r in new) + '. *)',
             'Definition tiled_def:', '  tiled =', '  ' + hol_s(tbody, 1, tnamed), 'End', '',
