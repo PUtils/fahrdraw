@@ -17,7 +17,7 @@ REPLACE, OVER = 0, 1
 MAX_SIDE, SUB, MAX_FIXED = 2048, 16, 32768
 REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
            6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer',
-           10: 'library state', 11: 'argument'}
+           10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image past the sources'}
 
 
 class FdError(Exception):

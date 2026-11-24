@@ -25,8 +25,9 @@ import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
 
 public final class Fahrdraw {
-    public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION = 2;
     public static final int REPLACE = 0, OVER = 1;
+    public static final int NEAREST = 0, BILINEAR = 1;
     public static final int MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
 
     private Fahrdraw() {}
@@ -51,6 +52,8 @@ public final class Fahrdraw {
             case 9: return "no room in the buffer";
             case 10: return "library state";
             case 11: return "argument";
+            case 12: return "image out of range";
+            case 13: return "image past the sources";
             default: return "error " + code;
         }
     }
@@ -65,7 +68,7 @@ public final class Fahrdraw {
     private static final ValueLayout.OfInt U32 = ValueLayout.JAVA_INT;
     private static final ValueLayout.OfLong SIZE = ValueLayout.JAVA_LONG;
     private static final ValueLayout PTR = ValueLayout.ADDRESS;
-    private static MethodHandle abi, init, begin, clear, rect, tri, blend, words, check, kernel, kernelTiled, bins, rgba;
+    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, words, check, kernel, kernelTiled, bins, rgba;
     private static boolean loaded, started;
 
     private static MethodHandle fn(SymbolLookup l, String name, FunctionDescriptor d) {
@@ -85,8 +88,9 @@ public final class Fahrdraw {
         rect = fn(l, "fd_rect", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32));
         tri = fn(l, "fd_tri", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32));
         blend = fn(l, "fd_blend", FunctionDescriptor.of(U32, PTR, U32));
+        image = fn(l, "fd_image", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32));
         words = fn(l, "fd_words", FunctionDescriptor.of(U32, PTR, PTR, SIZE, PTR));
-        check = fn(l, "fd_check", FunctionDescriptor.of(U32, PTR, SIZE, PTR));
+        check = fn(l, "fd_check", FunctionDescriptor.of(U32, PTR, SIZE, SIZE, PTR));
         kernel = fn(l, "fd_kernel", FunctionDescriptor.of(PTR, PTR));
         kernelTiled = fn(l, "fd_kernel_tiled", FunctionDescriptor.of(PTR, PTR));
         bins = fn(l, "fd_bins", FunctionDescriptor.of(U32, PTR, U32, PTR, SIZE, PTR, PTR));
@@ -155,6 +159,15 @@ public final class Fahrdraw {
             synchronized (LOCK) { ok(call(tri, b, x0, y0, x1, y1, x2, y2, colour)); }
         }
         public void blend(int mode) { synchronized (LOCK) { ok(call(blend, b, mode)); } }
+        /** The iw x ih image at word off of the sources buffer, its source rect drawn over the destination rect. */
+        public void image(int off, int iw, int ih, int stride, int dx0, int dy0, int dx1, int dy1, int sx0, int sy0, int sx1, int sy1,
+                          int filter, int opacity) {
+            synchronized (LOCK) { ok(call(image, b, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity)); }
+        }
+        /** image with FD_NEAREST and full opacity. */
+        public void image(int off, int iw, int ih, int stride, int dx0, int dy0, int dx1, int dy1, int sx0, int sy0, int sx1, int sy1) {
+            image(off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, NEAREST, 255);
+        }
 
         /** The buffer's words. */
         public int[] words() {
@@ -185,15 +198,18 @@ public final class Fahrdraw {
         }
     }
 
-    /** The shape of a command buffer the kernel may run; throws FdException otherwise. */
-    public static Info check(int[] w) {
+    /** The shape of a command buffer the kernel may run with no sources buffer; throws FdException otherwise. */
+    public static Info check(int[] w) { return check(w, 0); }
+
+    /** The shape of a command buffer the kernel may run with a sources buffer of that many words; throws FdException otherwise. */
+    public static Info check(int[] w, long sources) {
         synchronized (LOCK) {
             ready();
             try (Arena a = Arena.ofConfined()) {
                 MemorySegment in = a.allocate(U32, Math.max(w.length, 1));
                 MemorySegment.copy(w, 0, in, U32, 0, w.length);
                 MemorySegment info = a.allocate(U32, 3);
-                ok(call(check, in, (long) w.length, info));
+                ok(call(check, in, (long) w.length, sources, info));
                 return new Info(info.getAtIndex(U32, 0), info.getAtIndex(U32, 1), info.getAtIndex(U32, 2));
             }
         }

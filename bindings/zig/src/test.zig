@@ -62,6 +62,7 @@ test "the vectors" {
                         1 => b.clear(u(x, 1)),
                         2 => b.rect(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5)),
                         3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
+                        5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
                         else => b.blend(u(x, 1)),
                     };
                 }
@@ -74,12 +75,12 @@ test "the vectors" {
                 }
             },
             'C' => {
-                const w = try a.alloc(u32, f[1][0]);
-                for (w, counted(f[1])) |*x, y| x.* = @intCast(y);
-                if (fd.check(w)) |i| {
-                    good = f[2].len == 4 and f[2][0] == 0 and f[2][1] == i.width and f[2][2] == i.height and f[2][3] == i.commands;
+                const w = try a.alloc(u32, f[2][0]);
+                for (w, counted(f[2])) |*x, y| x.* = @intCast(y);
+                if (fd.check(w, @intCast(f[1][0]))) |i| {
+                    good = f[3].len == 4 and f[3][0] == 0 and f[3][1] == i.width and f[3][2] == i.height and f[3][3] == i.commands;
                 } else |e| {
-                    good = f[2].len == 1 and f[2][0] == fd.code(e);
+                    good = f[3].len == 1 and f[3][0] == fd.code(e);
                 }
             },
             else => {
@@ -98,6 +99,7 @@ test "the vectors" {
                             1 => b.clear(u(x, 1)),
                             2 => b.rect(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5)),
                             3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
+                            5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
                             else => b.blend(u(x, 1)),
                         }));
                     }

@@ -24,8 +24,9 @@
 
 namespace fahrdraw {
 
-constexpr int abi_version = 1;    // the ABI this header was written against
+constexpr int abi_version = 2;    // the ABI this header was written against
 constexpr uint32_t replace = FD_REPLACE, over = FD_OVER;
+constexpr uint32_t nearest = FD_NEAREST, bilinear = FD_BILINEAR;
 constexpr uint32_t max_side = FD_MAX_SIDE, sub = FD_SUB, max_fixed = FD_MAX_FIXED;
 
 inline const char *reason(int code) {
@@ -41,6 +42,8 @@ inline const char *reason(int code) {
     case FD_E_FULL: return "no room in the buffer";
     case FD_E_STATE: return "library state";
     case FD_E_ARG: return "argument";
+    case FD_E_IMAGE: return "image out of range";
+    case FD_E_SOURCES: return "image past the sources";
     default: return "error";
     }
 }
@@ -79,6 +82,11 @@ public:
         ok(fd_tri(b_, x0, y0, x1, y1, x2, y2, colour));
     }
     void blend(uint32_t mode) { ok(fd_blend(b_, mode)); }
+    // The iw x ih image at word off of the sources buffer, its source rect drawn over the destination rect.
+    void image(uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride, uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
+               uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1, uint32_t filter = FD_NEAREST, uint32_t opacity = 255) {
+        ok(fd_image(b_, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity));
+    }
     std::vector<uint32_t> words() const {
         size_t n = 0;
         ok(fd_words(b_, nullptr, 0, &n));
@@ -101,10 +109,10 @@ private:
     fd_buf *b_ = nullptr;
 };
 
-// The shape of a command buffer the kernel may run; throws fahrdraw::error otherwise.
-inline info check(const std::vector<uint32_t> &words) {
+// The shape of a command buffer the kernel may run with a sources buffer of that many words; throws fahrdraw::error otherwise.
+inline info check(const std::vector<uint32_t> &words, size_t sources = 0) {
     fd_info i{};
-    ok(fd_check(words.data(), words.size(), &i));
+    ok(fd_check(words.data(), words.size(), sources, &i));
     return {i.width, i.height, i.commands};
 }
 

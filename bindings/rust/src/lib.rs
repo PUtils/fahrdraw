@@ -22,9 +22,11 @@ use std::fmt;
 use std::sync::{Mutex, MutexGuard};
 
 /// The ABI this crate was written against.
-pub const ABI_VERSION: i32 = 1;
+pub const ABI_VERSION: i32 = 2;
 pub const REPLACE: u32 = 0;
 pub const OVER: u32 = 1;
+pub const NEAREST: u32 = 0;
+pub const BILINEAR: u32 = 1;
 pub const MAX_SIDE: u32 = 2048;
 pub const SUB: u32 = 16;
 pub const MAX_FIXED: u32 = 32768;
@@ -50,6 +52,8 @@ impl Error {
             9 => "no room in the buffer",
             10 => "library state",
             11 => "argument",
+            12 => "image out of range",
+            13 => "image past the sources",
             _ => "error",
         }
     }
@@ -142,6 +146,16 @@ impl Buffer {
         let _g = lib()?;
         ok(unsafe { ffi::fd_blend(self.b, mode) })
     }
+    /// The `iw` x `ih` image at word `off` of the sources buffer, its source rect drawn over the destination rect, sampled with
+    /// `filter` ([`NEAREST`] or [`BILINEAR`]) and scaled by `opacity` / 255.
+    #[allow(clippy::too_many_arguments)]
+    pub fn image(
+        &mut self, off: u32, iw: u32, ih: u32, stride: u32, dx0: u32, dy0: u32, dx1: u32, dy1: u32, sx0: u32, sy0: u32, sx1: u32,
+        sy1: u32, filter: u32, opacity: u32,
+    ) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_image(self.b, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity) })
+    }
     /// The buffer's words.
     pub fn words(&self) -> Result<Vec<u32>, Error> {
         let _g = lib()?;
@@ -164,11 +178,11 @@ impl Buffer {
     }
 }
 
-/// The shape of a command buffer the kernel may run, or why it may not.
-pub fn check(words: &[u32]) -> Result<Info, Error> {
+/// The shape of a command buffer the kernel may run with a sources buffer of `sources` words, or why it may not.
+pub fn check(words: &[u32], sources: usize) -> Result<Info, Error> {
     let _g = lib()?;
     let mut i = ffi::FdInfo::default();
-    ok(unsafe { ffi::fd_check(words.as_ptr(), words.len(), &mut i) })?;
+    ok(unsafe { ffi::fd_check(words.as_ptr(), words.len(), sources, &mut i) })?;
     Ok(Info { width: i.width, height: i.height, commands: i.commands })
 }
 

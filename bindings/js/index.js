@@ -16,11 +16,13 @@
 const koffi = require('koffi');
 const path = require('node:path');
 
-const ABI_VERSION = 1;
+const ABI_VERSION = 2;
 const REPLACE = 0, OVER = 1;
+const NEAREST = 0, BILINEAR = 1;
 const MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
 const REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
-  6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument'};
+  6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument',
+  12: 'image out of range', 13: 'image past the sources'};
 
 class FdError extends Error {
   constructor(code) {
@@ -63,8 +65,10 @@ function load() {
     rect: native.func('int fd_rect(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
     tri: native.func('int fd_tri(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
     blend: native.func('int fd_blend(fd_buf *, uint32_t)'),
+    image: native.func('int fd_image(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
+      'uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
     words: native.func('int fd_words(const fd_buf *, _Out_ uint32_t *, size_t, _Out_ size_t *)'),
-    check: native.func('int fd_check(const uint32_t *, size_t, _Out_ fd_info *)'),
+    check: native.func('int fd_check(const uint32_t *, size_t, size_t, _Out_ fd_info *)'),
     kernel: native.func('const uint32_t *fd_kernel(_Out_ size_t *)'),
     kernelTiled: native.func('const uint32_t *fd_kernel_tiled(_Out_ size_t *)'),
     bins: native.func('int fd_bins(const fd_buf *, uint32_t, _Out_ uint32_t *, size_t, _Out_ size_t *, _Out_ uint32_t *)'),
@@ -116,6 +120,11 @@ class Buffer {
     ok(lib.tri(this._b, u32(x0), u32(y0), u32(x1), u32(y1), u32(x2), u32(y2), u32(colour)));
   }
   blend(mode) { ok(lib.blend(this._b, u32(mode))); }
+  /** The iw x ih image at word off of the sources buffer, its source rect drawn over the destination rect. */
+  image(off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter = NEAREST, opacity = 255) {
+    ok(lib.image(this._b, u32(off), u32(iw), u32(ih), u32(stride), u32(dx0), u32(dy0), u32(dx1), u32(dy1), u32(sx0), u32(sy0),
+      u32(sx1), u32(sy1), u32(filter), u32(opacity)));
+  }
   /** The buffer's words, as a Uint32Array. */
   words() {
     const n = [0];
@@ -134,11 +143,11 @@ class Buffer {
   }
 }
 
-/** {width, height, commands} of a command buffer the kernel may run; throws FdError otherwise. */
-function check(words) {
+/** {width, height, commands} of a command buffer the kernel may run with a sources buffer of that many words; FdError otherwise. */
+function check(words, sources = 0) {
   const w = Uint32Array.from(words);
   const info = {};
-  ok(ready().check(w, w.length, info));
+  ok(ready().check(w, w.length, sources, info));
   return {width: info.width, height: info.height, commands: info.commands};
 }
 
@@ -156,4 +165,4 @@ function kernelTiled() {
   return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
 }
 
-module.exports = {ABI_VERSION, REPLACE, OVER, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, check, kernel, kernelTiled};
+module.exports = {ABI_VERSION, REPLACE, OVER, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, check, kernel, kernelTiled};

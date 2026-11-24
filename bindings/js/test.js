@@ -29,6 +29,7 @@ test('the vectors', () => {
         if (a[0] === 1) b.clear(a[1]);
         else if (a[0] === 2) b.rect(a[1], a[2], a[3], a[4], a[5]);
         else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+        else if (a[0] === 5) b.image(...a.slice(1, 15));
         else b.blend(a[1]);
       }
       const want = counted(f[4 + m]);
@@ -37,9 +38,9 @@ test('the vectors', () => {
       good = r === f[3 + m][0] && (r !== 0 || (JSON.stringify(Array.from(got.words)) === JSON.stringify(want) && got.longest === want[3]));
     } else if (line[0] === 'C') {
       let have;
-      try { const i = fd.check(counted(f[1])); have = [0, i.width, i.height, i.commands]; }
+      try { const i = fd.check(counted(f[2]), f[1][0]); have = [0, i.width, i.height, i.commands]; }
       catch (e) { if (!(e instanceof fd.FdError)) throw e; have = [e.code]; }
-      good = JSON.stringify(have) === JSON.stringify(f[2]);
+      good = JSON.stringify(have) === JSON.stringify(f[3]);
     } else {
       const [w, h, cap, m] = f[1];
       const have = [];
@@ -52,6 +53,7 @@ test('the vectors', () => {
             if (a[0] === 1) b.clear(a[1]);
             else if (a[0] === 2) b.rect(a[1], a[2], a[3], a[4], a[5]);
             else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+            else if (a[0] === 5) b.image(...a.slice(1, 15));
             else b.blend(a[1]);
           }));
         }

@@ -37,6 +37,7 @@ fn vectors() {
                         1 => b.clear(u(1)),
                         2 => b.rect(u(1), u(2), u(3), u(4), u(5)),
                         3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
+                        5 => b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)),
                         _ => b.blend(u(1)),
                     }
                     .unwrap();
@@ -48,11 +49,11 @@ fn vectors() {
                 }
             }
             b'C' => {
-                let have = match fahrdraw::check(&counted(&f[1])) {
+                let have = match fahrdraw::check(&counted(&f[2]), f[1][0] as usize) {
                     Ok(i) => vec![0, i.width as u64, i.height as u64, i.commands as u64],
                     Err(e) => vec![e.code() as u64],
                 };
-                have == f[2]
+                have == f[3]
             }
             _ => {
                 let (w, h, cap, m) = (f[1][0] as u32, f[1][1] as u32, f[1][2] as u32, f[1][3] as usize);
@@ -68,6 +69,7 @@ fn vectors() {
                                 1 => b.clear(u(1)),
                                 2 => b.rect(u(1), u(2), u(3), u(4), u(5)),
                                 3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
+                                5 => b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)),
                                 _ => b.blend(u(1)),
                             }));
                         }

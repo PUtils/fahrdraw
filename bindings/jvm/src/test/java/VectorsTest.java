@@ -48,12 +48,13 @@ public class VectorsTest {
                 Fahrdraw.Buffer b = new Fahrdraw.Buffer((int) f[1][0], (int) f[1][1], (int) f[1][2]);
                 for (int c = 0; c < m; c++) {
                     long[] x = f[2 + c];
-                    int[] u = new int[8];
-                    for (int k = 0; k < 8; k++) u[k] = (int) x[k];
+                    int[] u = new int[15];
+                    for (int k = 0; k < 15; k++) u[k] = (int) x[k];
                     switch (u[0]) {
                         case 1 -> b.clear(u[1]);
                         case 2 -> b.rect(u[1], u[2], u[3], u[4], u[5]);
                         case 3 -> b.tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
+                        case 5 -> b.image(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14]);
                         default -> b.blend(u[1]);
                     }
                 }
@@ -64,10 +65,10 @@ public class VectorsTest {
             } else if (kind == 'C') {
                 List<Long> have = new ArrayList<>();
                 try {
-                    Fahrdraw.Info i = Fahrdraw.check(counted(f[1]));
+                    Fahrdraw.Info i = Fahrdraw.check(counted(f[2]), f[1][0]);
                     have.addAll(List.of(0L, (long) i.width(), (long) i.height(), (long) i.commands()));
                 } catch (Fahrdraw.FdException e) { have.add((long) e.code()); }
-                good = Arrays.equals(unsigned(have), f[2]);
+                good = Arrays.equals(unsigned(have), f[3]);
             } else {
                 int w = (int) f[1][0], h = (int) f[1][1], cap = (int) f[1][2], m = (int) f[1][3];
                 List<Long> have = new ArrayList<>();
@@ -77,13 +78,14 @@ public class VectorsTest {
                 if (b[0] != null) {
                     for (int c = 0; c < m; c++) {
                         long[] a = f[2 + c];
-                        int[] u = new int[8];
-                        for (int k = 0; k < 8; k++) u[k] = (int) a[k];
+                        int[] u = new int[15];
+                        for (int k = 0; k < 15; k++) u[k] = (int) a[k];
                         have.add(code(() -> {
                             switch (u[0]) {
                                 case 1 -> b[0].clear(u[1]);
                                 case 2 -> b[0].rect(u[1], u[2], u[3], u[4], u[5]);
                                 case 3 -> b[0].tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
+                                case 5 -> b[0].image(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14]);
                                 default -> b[0].blend(u[1]);
                             }
                         }));

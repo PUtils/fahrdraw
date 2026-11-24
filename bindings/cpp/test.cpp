@@ -52,6 +52,7 @@ int main(int argc, char **argv) {
                 case 1: b.clear(u(1)); break;
                 case 2: b.rect(u(1), u(2), u(3), u(4), u(5)); break;
                 case 3: b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
+                case 5: b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)); break;
                 default: b.blend(u(1)); break;
                 }
             }
@@ -60,12 +61,12 @@ int main(int argc, char **argv) {
             std::vector<uint32_t> want = counted(f[4 + m]);
             good = uint64_t(r) == f[3 + m][0] && got.words == want && (r != 0 || got.longest == want[3]);
         } else if (kind == 'C') {
-            std::vector<uint32_t> w = counted(f[1]);
+            std::vector<uint32_t> w = counted(f[2]);
             fahrdraw::info i{};
-            int r = answer([&] { i = fahrdraw::check(w); });
+            int r = answer([&] { i = fahrdraw::check(w, size_t(f[1][0])); });
             std::vector<uint64_t> have{uint64_t(r)};
             if (r == 0) have.insert(have.end(), {i.width, i.height, i.commands});
-            good = have == f[2];
+            good = have == f[3];
         } else {
             uint64_t W = f[1][0], H = f[1][1], cap = f[1][2], m = f[1][3];
             std::vector<uint64_t> have;
@@ -82,6 +83,7 @@ int main(int argc, char **argv) {
                         case 1: b->clear(u(1)); break;
                         case 2: b->rect(u(1), u(2), u(3), u(4), u(5)); break;
                         case 3: b->tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
+                        case 5: b->image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)); break;
                         default: b->blend(u(1)); break;
                         }
                     })));

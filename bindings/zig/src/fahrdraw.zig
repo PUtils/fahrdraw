@@ -16,14 +16,16 @@ const std = @import("std");
 const c = @cImport(@cInclude("fahrdraw.h"));
 
 /// The ABI this binding was written against.
-pub const abi_version = 1;
+pub const abi_version = 2;
 pub const replace: u32 = c.FD_REPLACE;
 pub const over: u32 = c.FD_OVER;
+pub const nearest: u32 = c.FD_NEAREST;
+pub const bilinear: u32 = c.FD_BILINEAR;
 pub const max_side: u32 = c.FD_MAX_SIDE;
 pub const sub: u32 = c.FD_SUB;
 pub const max_fixed: u32 = c.FD_MAX_FIXED;
 
-pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Abi, Unknown };
+pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Abi, Unknown };
 
 fn ok(r: c_int) Error!void {
     return switch (r) {
@@ -39,6 +41,8 @@ fn ok(r: c_int) Error!void {
         9 => error.Full,
         10 => error.State,
         11 => error.Arg,
+        12 => error.Image,
+        13 => error.Sources,
         else => error.Unknown,
     };
 }
@@ -57,6 +61,8 @@ pub fn code(e: Error) u32 {
         error.Full => 9,
         error.State => 10,
         error.Arg => 11,
+        error.Image => 12,
+        error.Sources => 13,
         error.Abi, error.Unknown => 0,
     };
 }
@@ -96,6 +102,11 @@ pub const Buffer = struct {
     pub fn blend(self: Buffer, mode: u32) Error!void {
         return ok(c.fd_blend(self.b, mode));
     }
+    /// The iw x ih image at word off of the sources buffer, its source rect drawn over the destination rect, sampled with filter
+    /// (nearest or bilinear) and scaled by opacity / 255.
+    pub fn image(self: Buffer, off: u32, iw: u32, ih: u32, stride: u32, dx0: u32, dy0: u32, dx1: u32, dy1: u32, sx0: u32, sy0: u32, sx1: u32, sy1: u32, filter: u32, opacity: u32) Error!void {
+        return ok(c.fd_image(self.b, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity));
+    }
     /// The buffer's words, in memory from allocator that the caller frees.
     pub fn words(self: Buffer, allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u32 {
         var n: usize = 0;
@@ -121,10 +132,10 @@ pub const Buffer = struct {
 /// A buffer's bins for the tiled kernel, and the longest tile's list.
 pub const Bins = struct { words: []u32, longest: u32 };
 
-/// The shape of a command buffer the kernel may run, or why it may not.
-pub fn check(w: []const u32) Error!Info {
+/// The shape of a command buffer the kernel may run with a sources buffer of that many words, or why it may not.
+pub fn check(w: []const u32, sources: usize) Error!Info {
     var i: c.fd_info = undefined;
-    try ok(c.fd_check(w.ptr, w.len, &i));
+    try ok(c.fd_check(w.ptr, w.len, sources, &i));
     return .{ .width = i.width, .height = i.height, .commands = i.commands };
 }
 
