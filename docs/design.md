@@ -109,7 +109,9 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
    binding, built and tested, and the core proved (`encode_check`, `check_correct`, `begin_correct`, `emit_correct`). The other
    bindings (C++, Rust, JavaScript, the JVM, Zig) are built and tested against shared vectors, and the entry points proved.
 4. Tiles; images and sampling; text. **Tiles done:** the tiled kernel proved equal to the raster kernel (`tiled_correct`,
-   `tiled_draws`), and the Pancake binner proved to write the specified bins (`bins_correct`).
+   `tiled_draws`), and the Pancake binner proved to write the specified bins (`bins_correct`). **Images done:** the image command, nearest or
+   bilinear from a sources buffer, with an opacity, in the specification, both kernels, the checker and the encoder, all proved
+   (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with the sources) and tested.
 
 ## Open
 

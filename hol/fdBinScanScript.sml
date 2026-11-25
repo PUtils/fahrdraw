@@ -3,7 +3,7 @@
    (scan_loop), one command a turn (scan_iter). *)
 Theory fdBinScan
 Ancestors
-  panSem panLang fdCoreProg fdBinsProg fdCore fdSpec fdRaster fdTile fdBins fdBinTch list rich_list arithmetic
+  panSem panLang fdCoreProg fdBinsProg fdCore fdEmit fdSpec fdRaster fdTile fdBins fdBinTch list rich_list arithmetic
 Libs
   preamble wordsLib gpuTacsLib blastLib
 

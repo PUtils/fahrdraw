@@ -6,7 +6,7 @@
    tiles across and down (ceil_loop). *)
 Theory fdBinCore
 Ancestors
-  panSem panLang panProps fdCoreProg fdBinsProg fdCore fdSpec fdRaster fdTile fdBins fdBinTch fdBinScan list rich_list arithmetic
+  panSem panLang panProps fdCoreProg fdBinsProg fdCore fdEmit fdSpec fdRaster fdTile fdBins fdBinTch fdBinScan list rich_list arithmetic
 Libs
   preamble wordsLib gpuTacsLib blastLib
 

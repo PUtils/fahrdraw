@@ -3,7 +3,7 @@
    after a call is the specification's. *)
 Theory fdEntry
 Ancestors
-  panSem panLang fdCoreProg fdCore fdSpec
+  panSem panLang fdCoreProg fdCore fdEmit fdSpec
 Libs
   preamble wordsLib gpuTacsLib
 
@@ -59,7 +59,7 @@ val pk_begin = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\ core_in s.code
 val emit_h = fst (dest_imp (concl emit_correct));
 val emit_c = snd (dest_imp (concl emit_correct));
 val emit_rest = case strip_conj (snd (strip_exists emit_c)) of (_ :: r) => list_mk_conj r | _ => raise Fail "shape";
-val pk_emit_tm = mk_imp (mk_conj (emit_h, ``cell k 4 IN s.memaddrs /\ 3 < s.clock``),
+val pk_emit_tm = mk_imp (mk_conj (emit_h, ``cell k 4 IN s.memaddrs /\ 21 < s.clock``),
   ``?r ck M'. evaluate (fd_pk_emit_body, s) = (SOME (Return (ValWord 0w)), s with <|locals := FEMPTY; clock := ck; memory := (cell k 4 =+ Word r) M'|>) /\ ^emit_rest``);
 val pk_emit = prove(pk_emit_tm,
   strip_tac >> qspec_then `dec_clock s with locals := FEMPTY |+ («k», ValWord k)` mp_tac (Q.GEN `s` emit_correct) >>

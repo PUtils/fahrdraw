@@ -4,6 +4,8 @@
   fahrdraw render CMDS.fdc -o FRAME.ppm   run a command buffer (little-endian 32-bit words) through the raster kernel on FahrGPU's
                                           interpreter and write the frame as a PPM image
   fahrdraw demo -o DEMO.fdc               write a demo command buffer
+  fahrdraw spin [--photo P] [--shape cube|pyramid] [--logo L] [--port N] [--jobs N]
+                                          serve a page that draws a spinning logo and photo cube live on the interpreter, with its fps
   fahrdraw kernel [--words F.fgk] [--hol F.sml]
                                           write the raster kernel as the loader's words, or as the HOL term of FahrGPU's stmt
 """
@@ -44,6 +46,12 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('render'); r.add_argument('cmds'); r.add_argument('-o', required=True)
     d = sub.add_parser('demo'); d.add_argument('-o', required=True)
+    sp = sub.add_parser('spin')
+    sp.add_argument('--photo', help='the picture on the cube\'s faces (default: a checker)')
+    sp.add_argument('--logo', help='the logo, any picture Pillow reads (default: nanoFahr\'s mark, rendered by rsvg-convert)')
+    sp.add_argument('--port', type=int, default=8765)
+    sp.add_argument('--shape', choices=['cube', 'pyramid'], default='cube')
+    sp.add_argument('--jobs', type=int, help='frames rendered at once, each on its own interpreter (default: half the cores)')
     k = sub.add_parser('kernel'); k.add_argument('--words'); k.add_argument('--hol')
     k.add_argument('--tiled-words', help='write the tiled kernel\'s words (kernel/tiled.fgk)')
     k.add_argument('--hol-words', help='write the words of the --words file (or kernel/raster.fgk) as a HOL theory')
@@ -56,6 +64,16 @@ def main():
         img = interp.run([(words, [0] * (w * h))])[0]
         if img is None: raise SystemExit('the interpreter refused the dispatch')
         write_ppm(a.o, w, h, img)
+    elif a.cmd == 'spin':
+        from fdtools import spin
+        logo = a.logo
+        if not logo:
+            import subprocess, tempfile
+            svg = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'third_party', 'nanoFahr', 'docs', 'logo', 'nanofahr-mark.svg')
+            logo = os.path.join(tempfile.mkdtemp(), 'mark.png')
+            subprocess.run(['rsvg-convert', '-w', '128', '-h', '128', svg, '-o', logo], check=True)
+        photo = spin.pixels_of(a.photo, 128) if a.photo else spin.checker(128)
+        spin.serve(spin.Scene(spin.pixels_of(logo, 128), photo, 128, 128, shape=a.shape), a.port, k=a.jobs)
     elif a.cmd == 'demo':
         words = demo()
         open(a.o, 'wb').write(struct.pack('<%dI' % len(words), *words))

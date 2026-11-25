@@ -31,7 +31,7 @@ cd hol && $HOLDIR/bin/Holmake    # the proofs; HOL4 and CakeML (HOLDIR, CAKEMLDI
 | [`kernel/raster.fgk`](kernel/raster.fgk) | The kernel's words, as nanoFahr's loader reads them |
 | [`hol/fdWordsScript.sml`](hol/fdWordsScript.sml) | The shipped words, proved to decode to the kernel the proofs are about |
 | [`hol/fdKernelScript.sml`](hol/fdKernelScript.sml) | The kernel as a statement of FahrGPU's definition, for the proofs; it builds against nanoFahr's `gpuMachine` |
-| [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `kernel` |
+| [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `spin`, a page that draws a logo and a photo cube or pyramid turning, live on the interpreter, with its frame rate; `kernel` |
 
 ## The library
 
@@ -44,14 +44,17 @@ fd_begin(320, 200, 4096, &b);                       /* a 320 x 200 image */
 fd_clear(b, fd_rgba(20, 24, 40, 255));
 fd_blend(b, FD_OVER);
 fd_tri(b, 16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fd_rgba(63, 63, 209, 230));
+fd_image(b, 0, 32, 32, 32, 200, 20, 264, 84,      /* a 32 x 32 image at word 0 of the sources, */
+         0, 0, 32, 32, FD_BILINEAR, 255);          /* drawn twice its size */
 size_t n; fd_words(b, words, cap, &n);              /* the command buffer, for FahrGPU's buffer 0 */
+fd_check(words, n, sources_len, &info);            /* the sources, buffer 2, must hold every image */
 size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words, for FahrGPU's loader */
 ```
 
 | Piece | What it is |
 |---|---|
 | [`core/fd.pnk`](core/fd.pnk) | The checker and the encoder, in Pancake, with their C entry points; CakeML compiles them |
-| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version |
+| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
 | [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
 | [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
 | [`include/fahrdraw.hpp`](include/fahrdraw.hpp) | The C++ binding, header-only |
@@ -63,8 +66,8 @@ Every call answers `FD_OK` or why not, the reasons numbered as the checker's, an
 ## Proved
 
 **`raster_correct`** ([`hol/fdRasterScript.sml`](hol/fdRasterScript.sml)): a dispatch of the raster kernel, over at least one thread per
-pixel, on a command buffer that the specification's `decode` accepts and an image of its size, leaves every buffer as it was but the
-image, which becomes the specification's `draw` of the commands. It is stated against nanoFahr's FahrGPU definition, `dispatch`,
+pixel, on a command buffer that the specification's `decode` accepts, an image of its size, and a sources buffer that holds every
+image the commands draw from, leaves every buffer as it was but the image, which becomes the specification's `draw` of the commands. It is stated against nanoFahr's FahrGPU definition, `dispatch`,
 so it holds on every GPU that computes the definition and on FahrGPU's proved interpreter. No cheat, oracle or axiom.
 
 It is built from:
@@ -87,12 +90,12 @@ are the proved kernel. Building the proofs builds nanoFahr's loader theory in th
 
 **`check_correct`** ([`hol/fdCoreScript.sml`](hol/fdCoreScript.sml)): the checker `check` in [`core/fd.pnk`](core/fd.pnk), run
 under CakeML's Pancake semantics on a buffer of words in its memory, answers 0 exactly when the specification's `decode` accepts the
-words, and then writes the width, the height and the number of commands and nothing else; otherwise it answers a reason and writes
+words and every image lies inside the sources, whose length the caller gives, and then writes the width, the height and the number of commands and nothing else; otherwise it answers a reason and writes
 nothing. It is built from the loop over the commands (`check_loop_correct`, by induction on the commands left) and from `csize`'s
 and `cmd_ok`'s bodies (`cmd_ok_correct`: 0 exactly when a command's words are valid), each used through a call lemma.
 
-**`begin_correct`** and **`emit_correct`**: `begin` writes an empty buffer's header when the size is in range and there is room,
-and otherwise writes nothing; `emit` appends a command's words and adds one to the count when the command is valid and fits, writing
+**`begin_correct`** and **`emit_correct`** ([`hol/fdEmitScript.sml`](hol/fdEmitScript.sml)): `begin` writes an empty buffer's header when the size is in range and there is room,
+and otherwise writes nothing; `emit` appends a command's words, copied in a loop (`copy_loop`), and adds one to the count when the command is valid and fits, writing
 nothing but the buffer's new cells, its count and the words-used cell, and otherwise answers why not and writes nothing. They assume
 what the C side keeps: the buffer does not overlap the control block, its words used are within its room, and the count is below
 2^32 - 1. **`encode_check`**: the header `begin` writes decodes to the size and no commands, and appending a command `emit` accepts to
@@ -137,6 +140,10 @@ it says nothing about an `export fun` called from C after `main` has returned, w
   on vectors with one word altered. The Zig one runs where Zig 0.15 is found.
 - **The Python binding, end to end:** [`tests/test_binding.py`](tests/test_binding.py) writes random scenes through it, checks them
   with the library, and renders them with the library's kernel words on FahrGPU's interpreter: 500 scenes, each image the reference's.
+- **Images:** [`tests/test_image.py`](tests/test_image.py) runs random sources buffers (premultiplied or not, so the channel clamp
+  is exercised), images at offsets with strides wider than their rows, source rects stretched up and down over destination rects
+  that run off the image, both filters, every opacity and both blend modes through the kernel on FahrGPU's interpreter, mixed with
+  the other commands: 300 scenes, every pixel the reference's. The checker refuses bad image fields and images past the sources.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,
   and coordinates out of range.
 
@@ -147,9 +154,10 @@ fahrdraw's kernels, run as one FahrGPU dispatch, turn the commands into pixels i
 
 ```
 buffer cmds  = gpu.create(n);                 // the command buffer, written with fahrdraw's encoder
+buffer srcs  = gpu.create(m);                 // the images' pixels, uploaded once
 buffer image = gpu.create_image(W, H);        // a display buffer: shown, never downloaded
 kernel k     = gpu.load(fahrdraw_raster);
-gpu.dispatch(k, tiles, 64, [cmds, image], [W, H, count]);
+gpu.dispatch(k, tiles, 64, [cmds, image, srcs], [W, H, count]);
 gpu.present(image, W, H);
 ```
 

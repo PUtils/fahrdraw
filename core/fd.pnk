@@ -150,25 +150,10 @@ fun emit(1 k) {
   if ((room - used) <+ z) { return 9; }
   var d = b + (used << 3);
   st d, op;
-  st (d + 8), (lds 1 (k + 56));
-  if (2 <+ z) {
-    st (d + 16), (lds 1 (k + 64));
-    st (d + 24), (lds 1 (k + 72));
-    st (d + 32), (lds 1 (k + 80));
-    st (d + 40), (lds 1 (k + 88));
-  }
-  if (6 <+ z) {
-    st (d + 48), (lds 1 (k + 96));
-    st (d + 56), (lds 1 (k + 104));
-  }
-  if (8 <+ z) {
-    st (d + 64), (lds 1 (k + 112));
-    st (d + 72), (lds 1 (k + 120));
-    st (d + 80), (lds 1 (k + 128));
-    st (d + 88), (lds 1 (k + 136));
-    st (d + 96), (lds 1 (k + 144));
-    st (d + 104), (lds 1 (k + 152));
-    st (d + 112), (lds 1 (k + 160));
+  var j = 1;
+  while (j <+ z) {
+    st (d + (j << 3)), (lds 1 (k + (48 + (j << 3))));
+    j = j + 1;
   }
   st (b + 16), ((lds 1 (b + 16)) + 1);
   st (k + 40), (used + z);
