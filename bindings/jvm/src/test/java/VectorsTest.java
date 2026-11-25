@@ -55,6 +55,7 @@ public class VectorsTest {
                         case 2 -> b.rect(u[1], u[2], u[3], u[4], u[5]);
                         case 3 -> b.tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
                         case 5 -> b.image(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14]);
+                        case 6 -> b.glyph(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                         default -> b.blend(u[1]);
                     }
                 }
@@ -62,6 +63,26 @@ public class VectorsTest {
                 Fahrdraw.Bins[] got = {null};
                 long r = code(() -> got[0] = b.bins((int) f[2 + m][0]));
                 good = r == f[3 + m][0] && (r != 0 || (Arrays.equals(got[0].words(), want) && got[0].longest() == want[3]));
+            } else if (kind == 'X') {
+                // Signed numbers are written as their 32-bit two's complement: (int) of the long is the number.
+                long[] s = f[2], g = f[3], k = f[4];
+                Fahrdraw.Glyph[] gl = new Fahrdraw.Glyph[(int) g[0]];
+                for (int i = 0; i < gl.length; i++) {
+                    int e = 1 + 8 * i;
+                    gl[i] = new Fahrdraw.Glyph((int) g[e], (int) g[e + 1], (int) g[e + 2], (int) g[e + 3], (int) g[e + 4], (int) g[e + 5],
+                                               (int) g[e + 6], (int) g[e + 7]);
+                }
+                Fahrdraw.Kern[] kl = new Fahrdraw.Kern[(int) k[0]];
+                for (int i = 0; i < kl.length; i++) kl[i] = new Fahrdraw.Kern((int) k[1 + 3 * i], (int) k[2 + 3 * i], (int) k[3 + 3 * i]);
+                Fahrdraw.Font font = new Fahrdraw.Font((int) s[0], (int) s[1], (int) s[2], gl, kl);
+                int[] bs = counted(f[5]);
+                byte[] bytes = new byte[bs.length];
+                for (int i = 0; i < bs.length; i++) bytes[i] = (byte) bs[i];
+                Fahrdraw.Buffer b = new Fahrdraw.Buffer((int) f[1][0], (int) f[1][1], (int) f[1][2]);
+                for (int i = 0; i < f[1][3]; i++) b.clear(0);
+                Fahrdraw.Pen[] p = {new Fahrdraw.Pen(0, 0)};
+                long r = code(() -> p[0] = b.text(font, bytes, (int) s[3], (int) s[4], (int) s[5]));
+                good = r == f[6][0] && p[0].x() == (int) f[6][1] && p[0].y() == (int) f[6][2] && Arrays.equals(b.words(), counted(f[7]));
             } else if (kind == 'C') {
                 List<Long> have = new ArrayList<>();
                 try {
@@ -86,6 +107,7 @@ public class VectorsTest {
                                 case 2 -> b[0].rect(u[1], u[2], u[3], u[4], u[5]);
                                 case 3 -> b[0].tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
                                 case 5 -> b[0].image(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14]);
+                                case 6 -> b[0].glyph(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                                 default -> b[0].blend(u[1]);
                             }
                         }));

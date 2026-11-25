@@ -15,14 +15,20 @@
 // library does: there is nothing to free.
 package fahrdraw;
 
+import java.lang.foreign.AddressLayout;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.StructLayout;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
 
 public final class Fahrdraw {
     public static final int ABI_VERSION = 2;
@@ -53,7 +59,8 @@ public final class Fahrdraw {
             case 10: return "library state";
             case 11: return "argument";
             case 12: return "image out of range";
-            case 13: return "image past the sources";
+            case 13: return "image or glyph past the sources";
+            case 14: return "glyph out of range";
             default: return "error " + code;
         }
     }
@@ -64,11 +71,74 @@ public final class Fahrdraw {
     /** A buffer's bins for the tiled kernel, and the longest tile's list, its one bound. */
     public record Bins(int[] words, int longest) {}
 
+    /** Where text left the pen. */
+    public record Pen(int x, int y) {}
+
+    /** A glyph of a Font: its coverage rect gx, gy, gw, gh in the atlas (gw or gh 0 for one with no pixels), the rect's top-left
+     *  corner bx right and by up from the pen on the baseline, and how far the pen moves after it. fahrdraw.h's fd_glyph_info. */
+    public record Glyph(int codepoint, int gx, int gy, int gw, int gh, int bx, int by, int advance) {}
+
+    /** A kerning pair of a Font: adjust is added to the pen between codepoints left and right. fahrdraw.h's fd_kern. */
+    public record Kern(int left, int right, int adjust) {}
+
+    /** A glyph table for Buffer.text: the atlas at word off of the sources buffer, stride words a row, how far a newline moves the
+     *  baseline down, and the glyphs and kerning pairs (in any order: they are sorted here, as fd_text needs). tools/fahrdraw atlas
+     *  makes one from a font file. */
+    public static final class Font {
+        public final int off, stride, lineHeight;
+        private final Glyph[] glyphs;
+        private final Kern[] kerns;
+
+        public Font(int off, int stride, int lineHeight, Glyph[] glyphs, Kern[] kerns) {
+            this.off = off; this.stride = stride; this.lineHeight = lineHeight;
+            this.glyphs = glyphs.clone();
+            this.kerns = kerns.clone();
+            Arrays.sort(this.glyphs, (a, b) -> Integer.compareUnsigned(a.codepoint(), b.codepoint()));
+            Arrays.sort(this.kerns, Comparator.<Kern>comparingLong(k -> Integer.toUnsignedLong(k.left()))
+                                              .thenComparingLong(k -> Integer.toUnsignedLong(k.right())));
+        }
+
+        public Glyph[] glyphs() { return glyphs.clone(); }
+        public Kern[] kerns() { return kerns.clone(); }
+
+        // The table as fd_text reads it, in memory from a.
+        MemorySegment table(Arena a) {
+            MemorySegment g = a.allocate(GLYPH, Math.max(glyphs.length, 1));
+            for (int i = 0; i < glyphs.length; i++) {
+                Glyph x = glyphs[i];
+                int[] v = {x.codepoint(), x.gx(), x.gy(), x.gw(), x.gh(), x.bx(), x.by(), x.advance()};
+                MemorySegment.copy(v, 0, g, U32, i * GLYPH.byteSize(), 8);
+            }
+            MemorySegment k = a.allocate(KERN, Math.max(kerns.length, 1));
+            for (int i = 0; i < kerns.length; i++) {
+                int[] v = {kerns[i].left(), kerns[i].right(), kerns[i].adjust()};
+                MemorySegment.copy(v, 0, k, U32, i * KERN.byteSize(), 3);
+            }
+            MemorySegment f = a.allocate(FONT);
+            f.set(U32, FONT.byteOffset(MemoryLayout.PathElement.groupElement("off")), off);
+            f.set(U32, FONT.byteOffset(MemoryLayout.PathElement.groupElement("stride")), stride);
+            f.set(U32, FONT.byteOffset(MemoryLayout.PathElement.groupElement("line_height")), lineHeight);
+            f.set(U32, FONT.byteOffset(MemoryLayout.PathElement.groupElement("nglyphs")), glyphs.length);
+            f.set(PTR, FONT.byteOffset(MemoryLayout.PathElement.groupElement("glyphs")), g);
+            f.set(U32, FONT.byteOffset(MemoryLayout.PathElement.groupElement("nkerns")), kerns.length);
+            f.set(PTR, FONT.byteOffset(MemoryLayout.PathElement.groupElement("kerns")), k);
+            return f;
+        }
+    }
+
     private static final Object LOCK = new Object();
     private static final ValueLayout.OfInt U32 = ValueLayout.JAVA_INT;
     private static final ValueLayout.OfLong SIZE = ValueLayout.JAVA_LONG;
-    private static final ValueLayout PTR = ValueLayout.ADDRESS;
-    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, words, check, kernel, kernelTiled, bins, rgba;
+    private static final AddressLayout PTR = ValueLayout.ADDRESS;
+    private static final StructLayout GLYPH = MemoryLayout.structLayout(U32.withName("codepoint"), U32.withName("gx"),
+        U32.withName("gy"), U32.withName("gw"), U32.withName("gh"), U32.withName("bx"), U32.withName("by"), U32.withName("advance"));
+    private static final StructLayout KERN = MemoryLayout.structLayout(U32.withName("left"), U32.withName("right"),
+        U32.withName("adjust"));
+    private static final StructLayout FONT = MemoryLayout.structLayout(U32.withName("off"), U32.withName("stride"),
+        U32.withName("line_height"), U32.withName("nglyphs"), PTR.withName("glyphs"), U32.withName("nkerns"),
+        MemoryLayout.paddingLayout(PTR.byteSize() - 4), PTR.withName("kerns"));
+    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, text, words, check, kernel, kernelTiled, bins,
+        rgba;
     private static boolean loaded, started;
 
     private static MethodHandle fn(SymbolLookup l, String name, FunctionDescriptor d) {
@@ -89,6 +159,8 @@ public final class Fahrdraw {
         tri = fn(l, "fd_tri", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32));
         blend = fn(l, "fd_blend", FunctionDescriptor.of(U32, PTR, U32));
         image = fn(l, "fd_image", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32));
+        glyph = fn(l, "fd_glyph", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
+        text = fn(l, "fd_text", FunctionDescriptor.of(U32, PTR, PTR, PTR, SIZE, U32, U32, U32, PTR, PTR));
         words = fn(l, "fd_words", FunctionDescriptor.of(U32, PTR, PTR, SIZE, PTR));
         check = fn(l, "fd_check", FunctionDescriptor.of(U32, PTR, SIZE, SIZE, PTR));
         kernel = fn(l, "fd_kernel", FunctionDescriptor.of(PTR, PTR));
@@ -167,6 +239,31 @@ public final class Fahrdraw {
         /** image with FD_NEAREST and full opacity. */
         public void image(int off, int iw, int ih, int stride, int dx0, int dy0, int dx1, int dy1, int sx0, int sy0, int sx1, int sy1) {
             image(off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, NEAREST, 255);
+        }
+
+        /** The gw x gh coverage rect at gx, gy of the atlas at word off, stride words a row, copied 1:1 to dx, dy in colour. */
+        public void glyph(int off, int stride, int gx, int gy, int gw, int gh, int dx, int dy, int colour) {
+            synchronized (LOCK) { ok(call(glyph, b, off, stride, gx, gy, gw, gh, dx, dy, colour)); }
+        }
+
+        /** UTF-8 bytes laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a
+         *  visible glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD. */
+        public Pen text(Font font, byte[] utf8, int x, int y, int colour) {
+            synchronized (LOCK) {
+                try (Arena a = Arena.ofConfined()) {
+                    MemorySegment f = font.table(a);
+                    MemorySegment s = a.allocate(Math.max(utf8.length, 1));
+                    MemorySegment.copy(utf8, 0, s, ValueLayout.JAVA_BYTE, 0, utf8.length);
+                    MemorySegment px = a.allocate(U32), py = a.allocate(U32);
+                    ok(call(text, b, f, s, (long) utf8.length, x, y, colour, px, py));
+                    return new Pen(px.get(U32, 0), py.get(U32, 0));
+                }
+            }
+        }
+
+        /** A string laid out as its UTF-8. */
+        public Pen text(Font font, String s, int x, int y, int colour) {
+            return text(font, s.getBytes(StandardCharsets.UTF_8), x, y, colour);
         }
 
         /** The buffer's words. */

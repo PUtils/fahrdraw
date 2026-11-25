@@ -10,6 +10,11 @@ fn counted(f: &[u64]) -> Vec<u32> {
     f[1..1 + f[0] as usize].iter().map(|&x| x as u32).collect()
 }
 
+// A signed number, written as its 32-bit two's complement.
+fn s32(v: u64) -> i32 {
+    v as u32 as i32
+}
+
 fn code<T>(r: Result<T, fahrdraw::Error>) -> u64 {
     match r {
         Ok(_) => 0,
@@ -38,6 +43,7 @@ fn vectors() {
                         2 => b.rect(u(1), u(2), u(3), u(4), u(5)),
                         3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
                         5 => b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)),
+                        6 => b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)),
                         _ => b.blend(u(1)),
                     }
                     .unwrap();
@@ -47,6 +53,38 @@ fn vectors() {
                     Ok((words, longest)) => f[3 + m][0] == 0 && words == want && longest == want[3],
                     Err(e) => f[3 + m][0] == e.code() as u64 && want.is_empty(),
                 }
+            }
+            b'X' => {
+                let (s, g, k) = (&f[2], &f[3], &f[4]);
+                let glyphs = (0..g[0] as usize)
+                    .map(|i| {
+                        let e = &g[1 + 8 * i..9 + 8 * i];
+                        fahrdraw::Glyph {
+                            codepoint: e[0] as u32,
+                            gx: e[1] as u32,
+                            gy: e[2] as u32,
+                            gw: e[3] as u32,
+                            gh: e[4] as u32,
+                            bx: s32(e[5]),
+                            by: s32(e[6]),
+                            advance: s32(e[7]),
+                        }
+                    })
+                    .collect();
+                let kerns = (0..k[0] as usize)
+                    .map(|i| fahrdraw::Kern { left: k[1 + 3 * i] as u32, right: k[2 + 3 * i] as u32, adjust: s32(k[3 + 3 * i]) })
+                    .collect();
+                let font = fahrdraw::Font::new(s[0] as u32, s[1] as u32, s32(s[2]), glyphs, kerns);
+                let bytes: Vec<u8> = counted(&f[5]).iter().map(|&x| x as u8).collect();
+                let mut b = fahrdraw::Buffer::new(f[1][0] as u32, f[1][1] as u32, f[1][2] as u32).unwrap();
+                for _ in 0..f[1][3] {
+                    b.clear(0).unwrap();
+                }
+                let (r, (px, py)) = match b.text(&font, &bytes, s32(s[3]), s32(s[4]), s[5] as u32) {
+                    Ok(p) => (0, p),
+                    Err(e) => (e.code() as u64, (0, 0)),
+                };
+                r == f[6][0] && px == s32(f[6][1]) && py == s32(f[6][2]) && b.words().unwrap() == counted(&f[7])
             }
             b'C' => {
                 let have = match fahrdraw::check(&counted(&f[2]), f[1][0] as usize) {
@@ -70,6 +108,7 @@ fn vectors() {
                                 2 => b.rect(u(1), u(2), u(3), u(4), u(5)),
                                 3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
                                 5 => b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)),
+                                6 => b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)),
                                 _ => b.blend(u(1)),
                             }));
                         }

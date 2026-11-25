@@ -9,6 +9,7 @@ const fd = require('./index.js');
 
 const fields = (line) => line.split('|').map((f) => f.trim().split(/\s+/).filter(Boolean).map(Number));
 const counted = (f) => f.slice(1, 1 + f[0]);
+const s32 = (v) => v | 0;  // a signed number, written as its 32-bit two's complement
 const code = (f) => { try { f(); return 0; } catch (e) { if (e instanceof fd.FdError) return e.code; throw e; } };
 
 test('the vectors', () => {
@@ -30,12 +31,29 @@ test('the vectors', () => {
         else if (a[0] === 2) b.rect(a[1], a[2], a[3], a[4], a[5]);
         else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
         else if (a[0] === 5) b.image(...a.slice(1, 15));
+        else if (a[0] === 6) b.glyph(...a.slice(1, 10));
         else b.blend(a[1]);
       }
       const want = counted(f[4 + m]);
       let got = null;
       const r = code(() => { got = b.bins(f[2 + m][0]); });
       good = r === f[3 + m][0] && (r !== 0 || (JSON.stringify(Array.from(got.words)) === JSON.stringify(want) && got.longest === want[3]));
+    } else if (line[0] === 'X') {
+      const [s, g, k] = [f[2], f[3], f[4]];
+      const glyphs = [];
+      for (let i = 0; i < g[0]; i++) {
+        const [codepoint, gx, gy, gw, gh, bx, by, advance] = g.slice(1 + 8 * i, 9 + 8 * i);
+        glyphs.push({codepoint, gx, gy, gw, gh, bx: s32(bx), by: s32(by), advance: s32(advance)});
+      }
+      const kerns = [];
+      for (let i = 0; i < k[0]; i++) kerns.push({left: k[1 + 3 * i], right: k[2 + 3 * i], adjust: s32(k[3 + 3 * i])});
+      const font = new fd.Font(s[0], s[1], s32(s[2]), glyphs, kerns);
+      const b = new fd.Buffer(f[1][0], f[1][1], f[1][2]);
+      for (let i = 0; i < f[1][3]; i++) b.clear(0);
+      let pen = {x: 0, y: 0};
+      const r = code(() => { pen = b.text(font, Uint8Array.from(counted(f[5])), s32(s[3]), s32(s[4]), s[5]); });
+      good = r === f[6][0] && pen.x === s32(f[6][1]) && pen.y === s32(f[6][2]) &&
+        JSON.stringify(Array.from(b.words())) === JSON.stringify(counted(f[7]));
     } else if (line[0] === 'C') {
       let have;
       try { const i = fd.check(counted(f[2]), f[1][0]); have = [0, i.width, i.height, i.commands]; }
@@ -54,6 +72,7 @@ test('the vectors', () => {
             else if (a[0] === 2) b.rect(a[1], a[2], a[3], a[4], a[5]);
             else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
             else if (a[0] === 5) b.image(...a.slice(1, 15));
+            else if (a[0] === 6) b.glyph(...a.slice(1, 10));
             else b.blend(a[1]);
           }));
         }

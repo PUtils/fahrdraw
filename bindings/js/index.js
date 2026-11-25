@@ -22,7 +22,7 @@ const NEAREST = 0, BILINEAR = 1;
 const MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
 const REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
   6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument',
-  12: 'image out of range', 13: 'image past the sources'};
+  12: 'image out of range', 13: 'image or glyph past the sources', 14: 'glyph out of range'};
 
 class FdError extends Error {
   constructor(code) {
@@ -57,6 +57,11 @@ function load() {
   if (!native) throw new Error('libfahrdraw not found; looked for ' + tried.join(', ') + '. Set FAHRDRAW_LIB.');
   koffi.opaque('fd_buf');
   const info = koffi.struct('fd_info', {width: 'uint32_t', height: 'uint32_t', commands: 'uint32_t'});
+  koffi.struct('fd_glyph_info', {codepoint: 'uint32_t', gx: 'uint32_t', gy: 'uint32_t', gw: 'uint32_t', gh: 'uint32_t',
+    bx: 'int32_t', by: 'int32_t', advance: 'int32_t'});
+  koffi.struct('fd_kern', {left: 'uint32_t', right: 'uint32_t', adjust: 'int32_t'});
+  koffi.struct('fd_font', {off: 'uint32_t', stride: 'uint32_t', line_height: 'int32_t', nglyphs: 'uint32_t',
+    glyphs: 'const fd_glyph_info *', nkerns: 'uint32_t', kerns: 'const fd_kern *'});
   lib = {
     abi: native.func('int fd_abi_version()'),
     init: native.func('int fd_init(uint64_t)'),
@@ -67,6 +72,10 @@ function load() {
     blend: native.func('int fd_blend(fd_buf *, uint32_t)'),
     image: native.func('int fd_image(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
       'uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
+    glyph: native.func('int fd_glyph(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
+      'uint32_t)'),
+    text: native.func('int fd_text(fd_buf *, const fd_font *, const uint8_t *, size_t, int32_t, int32_t, uint32_t, _Out_ int32_t *, ' +
+      '_Out_ int32_t *)'),
     words: native.func('int fd_words(const fd_buf *, _Out_ uint32_t *, size_t, _Out_ size_t *)'),
     check: native.func('int fd_check(const uint32_t *, size_t, size_t, _Out_ fd_info *)'),
     kernel: native.func('const uint32_t *fd_kernel(_Out_ size_t *)'),
@@ -106,6 +115,24 @@ function rgba(r, g, b, a = 255) {
 }
 
 const u32 = (x) => x >>> 0;
+const i32 = (x) => x | 0;
+
+/**
+ * A glyph table for Buffer.text: the atlas at word off of the sources buffer, stride words a row; how far a newline moves the
+ * baseline down; glyphs, objects {codepoint, gx, gy, gw, gh, bx, by, advance}; kerns, objects {left, right, adjust}. In any order:
+ * they are sorted here, as fd_text needs. tools/fahrdraw atlas makes one from a font file.
+ */
+class Font {
+  constructor(off, stride, lineHeight, glyphs, kerns = []) {
+    this.off = u32(off);
+    this.stride = u32(stride);
+    this.lineHeight = i32(lineHeight);
+    this.glyphs = glyphs.map((g) => ({codepoint: u32(g.codepoint), gx: u32(g.gx), gy: u32(g.gy), gw: u32(g.gw), gh: u32(g.gh),
+      bx: i32(g.bx), by: i32(g.by), advance: i32(g.advance)})).sort((a, b) => a.codepoint - b.codepoint);
+    this.kerns = kerns.map((k) => ({left: u32(k.left), right: u32(k.right), adjust: i32(k.adjust)}))
+      .sort((a, b) => a.left - b.left || a.right - b.right);
+  }
+}
 
 /** A command buffer for a width x height image, with room for capacity words. */
 class Buffer {
@@ -124,6 +151,22 @@ class Buffer {
   image(off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter = NEAREST, opacity = 255) {
     ok(lib.image(this._b, u32(off), u32(iw), u32(ih), u32(stride), u32(dx0), u32(dy0), u32(dx1), u32(dy1), u32(sx0), u32(sy0),
       u32(sx1), u32(sy1), u32(filter), u32(opacity)));
+  }
+  /** The gw x gh coverage rect at gx, gy of the atlas at word off, stride words a row, copied 1:1 to dx, dy in colour. */
+  glyph(off, stride, gx, gy, gw, gh, dx, dy, colour) {
+    ok(lib.glyph(this._b, u32(off), u32(stride), u32(gx), u32(gy), u32(gw), u32(gh), u32(dx), u32(dy), u32(colour)));
+  }
+  /**
+   * Text (a string, or UTF-8 bytes in a Uint8Array) laid out in a Font from the pen at (x, y), the left end of the first line's
+   * baseline, one glyph command a visible glyph; where the pen ends, {x, y}. Bytes that are not UTF-8 are read as U+FFFD.
+   */
+  text(font, s, x, y, colour) {
+    const bytes = typeof s === 'string' ? new TextEncoder().encode(s) : Uint8Array.from(s);
+    const f = {off: font.off, stride: font.stride, line_height: font.lineHeight, nglyphs: font.glyphs.length, glyphs: font.glyphs,
+      nkerns: font.kerns.length, kerns: font.kerns};
+    const px = [0], py = [0];
+    ok(lib.text(this._b, f, bytes, bytes.length, i32(x), i32(y), u32(colour), px, py));
+    return {x: px[0], y: py[0]};
   }
   /** The buffer's words, as a Uint32Array. */
   words() {
@@ -165,4 +208,5 @@ function kernelTiled() {
   return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
 }
 
-module.exports = {ABI_VERSION, REPLACE, OVER, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, check, kernel, kernelTiled};
+module.exports = {ABI_VERSION, REPLACE, OVER, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, Font, check, kernel,
+  kernelTiled};

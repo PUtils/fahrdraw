@@ -14,10 +14,13 @@
 #ifndef FAHRDRAW_HPP
 #define FAHRDRAW_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "fahrdraw.h"
@@ -43,7 +46,8 @@ inline const char *reason(int code) {
     case FD_E_STATE: return "library state";
     case FD_E_ARG: return "argument";
     case FD_E_IMAGE: return "image out of range";
-    case FD_E_SOURCES: return "image past the sources";
+    case FD_E_SOURCES: return "image or glyph past the sources";
+    case FD_E_GLYPH: return "glyph out of range";
     default: return "error";
     }
 }
@@ -73,6 +77,34 @@ struct info { uint32_t width, height, commands; };
 // A buffer's bins for the tiled kernel, and the longest tile's list, its one bound.
 struct bins_t { std::vector<uint32_t> words; uint32_t longest; };
 
+// A glyph of a font: {codepoint, gx, gy, gw, gh, bx, by, advance}; a kerning pair: {left, right, adjust}. fahrdraw.h says what each is.
+using glyph_info = fd_glyph_info;
+using kern = fd_kern;
+
+// Where text left the pen.
+struct pen { int32_t x, y; };
+
+// A glyph table for buffer::text: the atlas at word off of the sources buffer, stride words a row, and its glyphs and kerning pairs
+// (in any order: they are sorted here, as fd_text needs). tools/fahrdraw atlas makes one from a font file.
+class font {
+public:
+    font(uint32_t off, uint32_t stride, int32_t line_height, std::vector<glyph_info> glyphs, std::vector<kern> kerns = {})
+        : off_(off), stride_(stride), line_height_(line_height), glyphs_(std::move(glyphs)), kerns_(std::move(kerns)) {
+        std::sort(glyphs_.begin(), glyphs_.end(), [](const glyph_info &a, const glyph_info &b) { return a.codepoint < b.codepoint; });
+        std::sort(kerns_.begin(), kerns_.end(),
+                  [](const kern &a, const kern &b) { return a.left != b.left ? a.left < b.left : a.right < b.right; });
+    }
+    // The table as fd_text reads it; it points into this font, so it lives no longer.
+    fd_font table() const {
+        return {off_, stride_, line_height_, uint32_t(glyphs_.size()), glyphs_.data(), uint32_t(kerns_.size()), kerns_.data()};
+    }
+private:
+    uint32_t off_, stride_;
+    int32_t line_height_;
+    std::vector<glyph_info> glyphs_;
+    std::vector<kern> kerns_;
+};
+
 class buffer {
 public:
     buffer(uint32_t width, uint32_t height, uint32_t capacity = 4096) { ok(fd_begin(width, height, capacity, &b_)); }
@@ -86,6 +118,18 @@ public:
     void image(uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride, uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
                uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1, uint32_t filter = FD_NEAREST, uint32_t opacity = 255) {
         ok(fd_image(b_, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity));
+    }
+    // The gw x gh coverage rect at gx, gy of the atlas at word off, copied 1:1 to dx, dy in colour.
+    void glyph(uint32_t off, uint32_t stride, uint32_t gx, uint32_t gy, uint32_t gw, uint32_t gh, uint32_t dx, uint32_t dy,
+               uint32_t colour) {
+        ok(fd_glyph(b_, off, stride, gx, gy, gw, gh, dx, dy, colour));
+    }
+    // UTF-8 laid out in a font from the pen at (x, y) on the baseline, one glyph command a visible glyph; where the pen ends.
+    pen text(const font &f, std::string_view utf8, int32_t x, int32_t y, uint32_t colour) {
+        fd_font t = f.table();
+        pen p{0, 0};
+        ok(fd_text(b_, &t, utf8.data(), utf8.size(), x, y, colour, &p.x, &p.y));
+        return p;
     }
     std::vector<uint32_t> words() const {
         size_t n = 0;

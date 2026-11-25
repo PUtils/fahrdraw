@@ -1,5 +1,6 @@
-//! fahrdraw.h, declared once. Private: the safe API in the crate root is the only thing that touches it.
-use std::os::raw::c_int;
+//! fahrdraw.h, declared once. Private: the safe API in the crate root is the only thing that touches it (it re-exports the two
+//! plain structs, as `Glyph` and `Kern`).
+use std::os::raw::{c_char, c_int};
 
 #[repr(C)]
 pub(crate) struct FdBuf {
@@ -14,6 +15,38 @@ pub(crate) struct FdInfo {
     pub commands: u32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FdGlyphInfo {
+    pub codepoint: u32,
+    pub gx: u32,
+    pub gy: u32,
+    pub gw: u32,
+    pub gh: u32,
+    pub bx: i32,
+    pub by: i32,
+    pub advance: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FdKern {
+    pub left: u32,
+    pub right: u32,
+    pub adjust: i32,
+}
+
+#[repr(C)]
+pub(crate) struct FdFont {
+    pub off: u32,
+    pub stride: u32,
+    pub line_height: i32,
+    pub nglyphs: u32,
+    pub glyphs: *const FdGlyphInfo,
+    pub nkerns: u32,
+    pub kerns: *const FdKern,
+}
+
 extern "C" {
     pub(crate) fn fd_abi_version() -> c_int;
     pub(crate) fn fd_init(heap_bytes: u64) -> c_int;
@@ -26,6 +59,15 @@ extern "C" {
     pub(crate) fn fd_image(
         b: *mut FdBuf, off: u32, iw: u32, ih: u32, stride: u32, dx0: u32, dy0: u32, dx1: u32, dy1: u32, sx0: u32, sy0: u32, sx1: u32,
         sy1: u32, filter: u32, opacity: u32,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fd_glyph(
+        b: *mut FdBuf, off: u32, stride: u32, gx: u32, gy: u32, gw: u32, gh: u32, dx: u32, dy: u32, colour: u32,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fd_text(
+        b: *mut FdBuf, font: *const FdFont, utf8: *const c_char, len: usize, x: i32, y: i32, colour: u32, pen_x: *mut i32,
+        pen_y: *mut i32,
     ) -> c_int;
     pub(crate) fn fd_words(b: *const FdBuf, out: *mut u32, cap: usize, n: *mut usize) -> c_int;
     pub(crate) fn fd_check(words: *const u32, n: usize, sources: usize, info: *mut FdInfo) -> c_int;

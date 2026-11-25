@@ -53,7 +53,8 @@ impl Error {
             10 => "library state",
             11 => "argument",
             12 => "image out of range",
-            13 => "image past the sources",
+            13 => "image or glyph past the sources",
+            14 => "glyph out of range",
             _ => "error",
         }
     }
@@ -114,6 +115,39 @@ pub struct Info {
     pub commands: u32,
 }
 
+/// A glyph of a [`Font`]: its coverage rect `gx, gy, gw, gh` in the atlas (`gw` or `gh` 0 for one with no pixels), the rect's
+/// top-left corner `bx` right and `by` up from the pen on the baseline, and how far the pen moves after it. `fahrdraw.h`'s
+/// `fd_glyph_info`.
+pub use ffi::FdGlyphInfo as Glyph;
+/// A kerning pair of a [`Font`]: `adjust` is added to the pen between codepoints `left` and `right`. `fahrdraw.h`'s `fd_kern`.
+pub use ffi::FdKern as Kern;
+
+/// A glyph table for [`Buffer::text`]: the atlas at word `off` of the sources buffer, `stride` words a row, how far a newline moves
+/// the baseline down, and the glyphs and kerning pairs (in any order: they are sorted here, as `fd_text` needs). `tools/fahrdraw
+/// atlas` makes one from a font file.
+#[derive(Clone, Debug)]
+pub struct Font {
+    pub off: u32,
+    pub stride: u32,
+    pub line_height: i32,
+    glyphs: Vec<Glyph>,
+    kerns: Vec<Kern>,
+}
+
+impl Font {
+    pub fn new(off: u32, stride: u32, line_height: i32, mut glyphs: Vec<Glyph>, mut kerns: Vec<Kern>) -> Font {
+        glyphs.sort_by_key(|g| g.codepoint);
+        kerns.sort_by_key(|k| (k.left, k.right));
+        Font { off, stride, line_height, glyphs, kerns }
+    }
+    pub fn glyphs(&self) -> &[Glyph] {
+        &self.glyphs
+    }
+    pub fn kerns(&self) -> &[Kern] {
+        &self.kerns
+    }
+}
+
 /// A command buffer for a `width` x `height` image, with room for `capacity` words.
 pub struct Buffer {
     b: *mut ffi::FdBuf,
@@ -155,6 +189,32 @@ impl Buffer {
     ) -> Result<(), Error> {
         let _g = lib()?;
         ok(unsafe { ffi::fd_image(self.b, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity) })
+    }
+    /// The `gw` x `gh` coverage rect at `gx, gy` of the atlas at word `off` of the sources buffer, `stride` words a row, copied 1:1
+    /// to the pixels from `dx, dy` in `colour`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn glyph(
+        &mut self, off: u32, stride: u32, gx: u32, gy: u32, gw: u32, gh: u32, dx: u32, dy: u32, colour: u32,
+    ) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_glyph(self.b, off, stride, gx, gy, gw, gh, dx, dy, colour) })
+    }
+    /// UTF-8 laid out in `font` from the pen at `(x, y)`, the left end of the first line's baseline, one glyph command a visible
+    /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD, so any bytes will do.
+    pub fn text(&mut self, font: &Font, utf8: &[u8], x: i32, y: i32, colour: u32) -> Result<(i32, i32), Error> {
+        let _g = lib()?;
+        let t = ffi::FdFont {
+            off: font.off,
+            stride: font.stride,
+            line_height: font.line_height,
+            nglyphs: font.glyphs.len() as u32,
+            glyphs: font.glyphs.as_ptr(),
+            nkerns: font.kerns.len() as u32,
+            kerns: font.kerns.as_ptr(),
+        };
+        let (mut px, mut py) = (0i32, 0i32);
+        ok(unsafe { ffi::fd_text(self.b, &t, utf8.as_ptr().cast(), utf8.len(), x, y, colour, &mut px, &mut py) })?;
+        Ok((px, py))
     }
     /// The buffer's words.
     pub fn words(&self) -> Result<Vec<u32>, Error> {

@@ -25,7 +25,7 @@ pub const max_side: u32 = c.FD_MAX_SIDE;
 pub const sub: u32 = c.FD_SUB;
 pub const max_fixed: u32 = c.FD_MAX_FIXED;
 
-pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Abi, Unknown };
+pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Abi, Unknown };
 
 fn ok(r: c_int) Error!void {
     return switch (r) {
@@ -43,6 +43,7 @@ fn ok(r: c_int) Error!void {
         11 => error.Arg,
         12 => error.Image,
         13 => error.Sources,
+        14 => error.Glyph,
         else => error.Unknown,
     };
 }
@@ -63,6 +64,7 @@ pub fn code(e: Error) u32 {
         error.Arg => 11,
         error.Image => 12,
         error.Sources => 13,
+        error.Glyph => 14,
         error.Abi, error.Unknown => 0,
     };
 }
@@ -80,6 +82,41 @@ pub fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
 
 /// What check found in a buffer it accepts.
 pub const Info = struct { width: u32, height: u32, commands: u32 };
+
+/// A glyph of a Font: its coverage rect gx, gy, gw, gh in the atlas (gw or gh 0 for one with no pixels), the rect's top-left corner
+/// bx right and by up from the pen on the baseline, and how far the pen moves after it. fahrdraw.h's fd_glyph_info.
+pub const Glyph = c.fd_glyph_info;
+/// A kerning pair of a Font: adjust is added to the pen between codepoints left and right. fahrdraw.h's fd_kern.
+pub const Kern = c.fd_kern;
+
+/// Where text left the pen.
+pub const Pen = struct { x: i32, y: i32 };
+
+/// A glyph table for Buffer.text: the atlas at word off of the sources buffer, stride words a row, how far a newline moves the
+/// baseline down, and the glyphs, sorted by codepoint, and kerning pairs, sorted by left, then right. Font.init sorts them. The
+/// slices are the caller's, and must outlive the Font. tools/fahrdraw atlas makes one from a font file.
+pub const Font = struct {
+    off: u32,
+    stride: u32,
+    line_height: i32,
+    glyphs: []const Glyph,
+    kerns: []const Kern,
+
+    /// A Font over glyphs and kerns, which it sorts in place, as fd_text needs.
+    pub fn init(off: u32, stride: u32, line_height: i32, glyphs: []Glyph, kerns: []Kern) Font {
+        std.mem.sort(Glyph, glyphs, {}, struct {
+            fn less(_: void, x: Glyph, y: Glyph) bool {
+                return x.codepoint < y.codepoint;
+            }
+        }.less);
+        std.mem.sort(Kern, kerns, {}, struct {
+            fn less(_: void, x: Kern, y: Kern) bool {
+                return x.left < y.left or (x.left == y.left and x.right < y.right);
+            }
+        }.less);
+        return .{ .off = off, .stride = stride, .line_height = line_height, .glyphs = glyphs, .kerns = kerns };
+    }
+};
 
 /// A command buffer for a width x height image, with room for capacity words.
 pub const Buffer = struct {
@@ -106,6 +143,26 @@ pub const Buffer = struct {
     /// (nearest or bilinear) and scaled by opacity / 255.
     pub fn image(self: Buffer, off: u32, iw: u32, ih: u32, stride: u32, dx0: u32, dy0: u32, dx1: u32, dy1: u32, sx0: u32, sy0: u32, sx1: u32, sy1: u32, filter: u32, opacity: u32) Error!void {
         return ok(c.fd_image(self.b, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity));
+    }
+    /// The gw x gh coverage rect at gx, gy of the atlas at word off, stride words a row, copied 1:1 to dx, dy in colour.
+    pub fn glyph(self: Buffer, off: u32, stride: u32, gx: u32, gy: u32, gw: u32, gh: u32, dx: u32, dy: u32, colour: u32) Error!void {
+        return ok(c.fd_glyph(self.b, off, stride, gx, gy, gw, gh, dx, dy, colour));
+    }
+    /// UTF-8 laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a visible
+    /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD.
+    pub fn text(self: Buffer, font: Font, utf8: []const u8, x: i32, y: i32, colour: u32) Error!Pen {
+        const t = c.fd_font{
+            .off = font.off,
+            .stride = font.stride,
+            .line_height = font.line_height,
+            .nglyphs = @intCast(font.glyphs.len),
+            .glyphs = font.glyphs.ptr,
+            .nkerns = @intCast(font.kerns.len),
+            .kerns = font.kerns.ptr,
+        };
+        var pen: Pen = .{ .x = 0, .y = 0 };
+        try ok(c.fd_text(self.b, &t, utf8.ptr, utf8.len, x, y, colour, &pen.x, &pen.y));
+        return pen;
     }
     /// The buffer's words, in memory from allocator that the caller frees.
     pub fn words(self: Buffer, allocator: std.mem.Allocator) (Error || std.mem.Allocator.Error)![]u32 {

@@ -24,6 +24,11 @@ fn sameWords(a: []const u32, b: []const u64) bool {
     return true;
 }
 
+/// A signed number, written as its 32-bit two's complement.
+fn s32(v: u64) i32 {
+    return @bitCast(@as(u32, @intCast(v)));
+}
+
 fn codeOf(r: fd.Error!void) u64 {
     r catch |e| return fd.code(e);
     return 0;
@@ -63,6 +68,7 @@ test "the vectors" {
                         2 => b.rect(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5)),
                         3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
                         5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
+                        6 => b.glyph(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
                         else => b.blend(u(x, 1)),
                     };
                 }
@@ -73,6 +79,33 @@ test "the vectors" {
                     error.OutOfMemory => return e,
                     else => |fe| good = f[3 + m][0] == fd.code(fe) and want.len == 0,
                 }
+            },
+            'X' => {
+                const s = f[2];
+                const g = f[3];
+                const k = f[4];
+                const glyphs = try a.alloc(fd.Glyph, @intCast(g[0]));
+                for (glyphs, 0..) |*x, i| {
+                    const e = g[1 + 8 * i ..][0..8];
+                    x.* = .{ .codepoint = @intCast(e[0]), .gx = @intCast(e[1]), .gy = @intCast(e[2]), .gw = @intCast(e[3]), .gh = @intCast(e[4]), .bx = s32(e[5]), .by = s32(e[6]), .advance = s32(e[7]) };
+                }
+                const kerns = try a.alloc(fd.Kern, @intCast(k[0]));
+                for (kerns, 0..) |*x, i| x.* = .{ .left = @intCast(k[1 + 3 * i]), .right = @intCast(k[2 + 3 * i]), .adjust = s32(k[3 + 3 * i]) };
+                const font = fd.Font.init(@intCast(s[0]), @intCast(s[1]), s32(s[2]), glyphs, kerns);
+                const bs = counted(f[5]);
+                const bytes = try a.alloc(u8, bs.len);
+                for (bytes, bs) |*x, y| x.* = @intCast(y);
+                const b = try fd.Buffer.begin(@intCast(f[1][0]), @intCast(f[1][1]), @intCast(f[1][2]));
+                const pre: usize = @intCast(f[1][3]);
+                for (0..pre) |_| try b.clear(0);
+                var r: u64 = 0;
+                var pen: fd.Pen = .{ .x = 0, .y = 0 };
+                if (b.text(font, bytes, s32(s[3]), s32(s[4]), @intCast(s[5]))) |p| {
+                    pen = p;
+                } else |e| {
+                    r = fd.code(e);
+                }
+                good = r == f[6][0] and pen.x == s32(f[6][1]) and pen.y == s32(f[6][2]) and sameWords(try b.words(a), counted(f[7]));
             },
             'C' => {
                 const w = try a.alloc(u32, f[2][0]);
@@ -100,6 +133,7 @@ test "the vectors" {
                             2 => b.rect(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5)),
                             3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
                             5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
+                            6 => b.glyph(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
                             else => b.blend(u(x, 1)),
                         }));
                     }
