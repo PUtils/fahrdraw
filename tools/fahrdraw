@@ -6,6 +6,8 @@
   fahrdraw demo -o DEMO.fdc               write a demo command buffer
   fahrdraw spin [--photo P] [--shape cube|pyramid] [--logo L] [--port N] [--jobs N]
                                           serve a page that draws a spinning logo and photo cube live on the interpreter, with its fps
+  fahrdraw atlas FONT SIZE -o ATLAS.json [--chars S] [--width W]
+                                          rasterise a font file into a glyph atlas (coverages, four a word) and its glyph table
   fahrdraw kernel [--words F.fgk] [--hol F.sml]
                                           write the raster kernel as the loader's words, or as the HOL term of FahrGPU's stmt
 """
@@ -46,6 +48,9 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('render'); r.add_argument('cmds'); r.add_argument('-o', required=True)
     d = sub.add_parser('demo'); d.add_argument('-o', required=True)
+    at = sub.add_parser('atlas'); at.add_argument('font'); at.add_argument('size', type=int); at.add_argument('-o', required=True)
+    at.add_argument('--chars', default=''.join(map(chr, range(32, 127))), help='the characters to rasterise (default: printable ASCII)')
+    at.add_argument('--width', type=int, default=512, help='the atlas width in pixels, a multiple of 4')
     sp = sub.add_parser('spin')
     sp.add_argument('--photo', help='the picture on the cube\'s faces (default: a checker)')
     sp.add_argument('--logo', help='the logo, any picture Pillow reads (default: nanoFahr\'s mark, rendered by rsvg-convert)')
@@ -64,6 +69,14 @@ def main():
         img = interp.run([(words, [0] * (w * h))])[0]
         if img is None: raise SystemExit('the interpreter refused the dispatch')
         write_ppm(a.o, w, h, img)
+    elif a.cmd == 'atlas':
+        import json
+        from fdtools import text as T
+        if a.width % 4 or not 0 < a.width <= 4 * C.MAX_SIDE: raise SystemExit('--width must be a multiple of 4, up to 8192')
+        words, f = T.atlas(a.font, a.size, a.chars, a.width)
+        json.dump({'words': words, 'stride': f['stride'], 'line_height': f['line_height'],
+                   'glyphs': [[cp] + list(v) for cp, v in sorted(f['glyphs'].items())],
+                   'kerns': [[l, r, v] for (l, r), v in sorted(f['kerns'].items())]}, open(a.o, 'w'))
     elif a.cmd == 'spin':
         from fdtools import spin
         logo = a.logo
