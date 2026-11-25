@@ -7,4 +7,3 @@ __pycache__/
 *.dumpedheap
 bindings/rust/target/
 bindings/js/node_modules/
-.claude/
