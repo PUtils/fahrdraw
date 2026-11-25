@@ -6,10 +6,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
 from fdtools import commands as C  # noqa: E402
 from test_raster import scene  # noqa: E402
 from test_image import iscene, image_cmd  # noqa: E402
+from test_glyph import gscene, glyph_cmd  # noqa: E402
 
 BIN = os.path.join(os.path.dirname(__file__), '..', 'build', 'fdcore_test')
 REASON = {'header': 1, 'size': 2, 'colour not premultiplied': 4, 'rectangle': 5, 'triangle': 6, 'blend mode': 7, 'trailing words': 8,
-          'image': 12, 'sources': 13}
+          'image': 12, 'sources': 13, 'glyph': 14}
 
 def code(words, ilen):
     try:
@@ -24,7 +25,7 @@ def mutate(r, words):
     k = r.randrange(8)
     if k == 0 and words: words.pop(r.randrange(len(words)))
     elif k == 1: words.insert(r.randrange(len(words) + 1), r.getrandbits(32))
-    elif k == 2 and words: words[r.randrange(len(words))] = r.choice([0, 1, 2, 3, 4, 5, 9, 2048, 2049, 32767, 32768, 0xFFFFFFFF, r.getrandbits(32)])
+    elif k == 2 and words: words[r.randrange(len(words))] = r.choice([0, 1, 2, 3, 4, 5, 6, 9, 2048, 2049, 8192, 32767, 32768, 65536, 0xFFFFFFFF, r.getrandbits(32)])
     elif k == 3 and len(words) > 2: words[2] = r.choice([0, words[2] + 1, max(words[2] - 1, 0), 0xFFFFFFFF])
     elif k == 4: words = words[:r.randrange(len(words) + 1)]
     elif k == 5 and len(words) > 4: words[r.choice([3, 4])] = r.choice([0, 1, 2048, 2049, 0xFFFFFFFF])
@@ -34,12 +35,14 @@ def mutate(r, words):
 def op_answer(cmd, used, cap):
     """What the encoder must answer for one command: its checks first, then room."""
     op, args = cmd[0], cmd[1:]
-    if op in ('clear', 'rect', 'tri') and not C.premultiplied(args[-1]): return 4
+    if op in ('clear', 'rect', 'tri', 'glyph') and not C.premultiplied(args[-1]): return 4
     if op == 'rect' and not all(0 <= v <= C.MAX_SIDE for v in args[:4]): return 5
     if op == 'tri' and not all(0 <= v < C.MAX_FIXED for v in args[:6]): return 6
     if op == 'blend' and args[0] not in (0, 1): return 7
     if op == 'image' and not C.image_ok(args): return 12
     if op == 'image' and not C.image_fits(args, 0xFFFFFFFF): return 13
+    if op == 'glyph' and not C.glyph_ok(args): return 14
+    if op == 'glyph' and not C.glyph_fits(args, 0xFFFFFFFF): return 13
     if used + 1 + len(args) > cap: return 9
     return 0
 
@@ -51,14 +54,15 @@ def main():
     r = random.Random(a.seed)
     lines, wants = [], []
     for _ in range(a.count):
-        if r.random() < 0.5: words, ilen = scene(r)[0], r.choice([0, 1, 100])
+        k = r.random()
+        if k < 0.4: words, ilen = scene(r)[0], r.choice([0, 1, 100])
         else:
-            words, _img, src = iscene(r)
+            words, _img, src = iscene(r) if k < 0.7 else gscene(r)
             ilen = r.choice([len(src), len(src), r.randrange(len(src)), 0xFFFFFFFF])
         if r.random() < 0.7: words = mutate(r, words)
         lines.append('check %d %d %s' % (ilen, len(words), ' '.join(map(str, words))))
         wants.append(('check', code(words, ilen)))
-    ops = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5}
+    ops = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5, 'glyph': 6}
     for _ in range(a.count):
         w, h = r.choice([0, 1, r.randrange(1, 64), 2048, 2049]), r.choice([0, 1, r.randrange(1, 64), 2048, 2049])
         cap = r.choice([4, 5, 7, r.randrange(5, 60), 1000])
@@ -69,6 +73,10 @@ def main():
             if k < 0.2: cmds.append(('clear', col))
             elif k < 0.45: cmds.append(('rect',) + tuple(r.choice([0, 2047, 2048, 2049, r.randrange(70)]) for _ in range(4)) + (col,))
             elif k < 0.7: cmds.append(('tri',) + tuple(r.choice([0, 32767, 32768, r.randrange(2000)]) for _ in range(6)) + (col,))
+            elif k < 0.78:
+                c = list(glyph_cmd(r, 40, 40, 200))
+                if r.random() < 0.4: c[r.randrange(1, 10)] = r.choice([0, 1, 3, 4, 2048, 2049, 8192, 65535, 65536, 0xFFFFFFFF, r.getrandbits(32)])
+                cmds.append(tuple(c))
             elif k < 0.85:
                 c = list(image_cmd(r, 40, 40, 200, True))
                 if r.random() < 0.4: c[r.randrange(1, 15)] = r.choice([0, 1, 2, 255, 256, 2048, 2049, 0xFFFFFFFF - 5, 0xFFFFFFFF, r.getrandbits(32)])

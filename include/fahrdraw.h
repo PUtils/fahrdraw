@@ -36,7 +36,8 @@ enum {
     FD_E_STATE = 10,       /* fd_init not called, called twice, or out of memory */
     FD_E_ARG = 11,         /* a null pointer or a size that cannot be, a tile size among them */
     FD_E_IMAGE = 12,       /* an image out of range: its size, stride, rects, filter or opacity */
-    FD_E_SOURCES = 13      /* an image reaching past the end of the sources buffer fd_check was given */
+    FD_E_SOURCES = 13,     /* an image or glyph reaching past the end of the sources buffer fd_check was given */
+    FD_E_GLYPH = 14        /* a glyph out of range: its stride, rect or position */
 };
 
 #define FD_MAX_SIDE 2048     /* pixels a side */
@@ -71,6 +72,40 @@ int fd_blend(fd_buf *b, uint32_t mode);
    rect, scaled by opacity / 255, and painted in the current blend mode. */
 int fd_image(fd_buf *b, uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride, uint32_t dx0, uint32_t dy0, uint32_t dx1, uint32_t dy1,
              uint32_t sx0, uint32_t sy0, uint32_t sx1, uint32_t sy1, uint32_t filter, uint32_t opacity);
+
+/* A glyph: the gw x gh coverage rect at gx, gy of the atlas at word off of the sources buffer (stride words a row, four 8-bit
+   coverages a word, pixel x of a row in byte x % 4 of word x / 4), copied 1:1 to the pixels dx <= x < dx + gw, dy <= y < dy + gh:
+   each pixel colour with every channel scaled by its coverage, painted in the current blend mode. */
+int fd_glyph(fd_buf *b, uint32_t off, uint32_t stride, uint32_t gx, uint32_t gy, uint32_t gw, uint32_t gh, uint32_t dx, uint32_t dy,
+             uint32_t colour);
+
+/* A font's glyph table, for fd_text. The atlas is made outside the library (tools/fahrdraw atlas); the library parses no fonts. */
+typedef struct {
+    uint32_t codepoint;
+    uint32_t gx, gy, gw, gh;   /* its coverage rect in the atlas; gw or gh 0 for a glyph with no pixels, such as a space */
+    int32_t bx, by;            /* the rect's top-left corner, from the pen on the baseline: bx right, by up */
+    int32_t advance;           /* how far the pen moves right after the glyph */
+} fd_glyph_info;
+typedef struct {
+    uint32_t left, right;      /* a pair of codepoints */
+    int32_t adjust;            /* added to the pen between them */
+} fd_kern;
+typedef struct {
+    uint32_t off, stride;      /* the atlas, at word off of the sources buffer, stride words a row */
+    int32_t line_height;       /* how far a newline moves the baseline down */
+    uint32_t nglyphs;
+    const fd_glyph_info *glyphs; /* sorted by codepoint */
+    uint32_t nkerns;
+    const fd_kern *kerns;      /* sorted by left, then right */
+} fd_font;
+
+/* Lays len bytes of UTF-8 text out from the pen at (x, y), the left end of the first line's baseline, and writes one glyph command
+   for each glyph with pixels, as fd_glyph would, clipped to the image. The pen moves right by each glyph's advance, plus the kerning
+   of each pair; a newline moves it back to x, line_height down. A codepoint the font lacks is drawn as U+FFFD, else '?', else
+   skipped; bytes that are not UTF-8 are read as U+FFFD. The pen's end in *pen_x, *pen_y when they are not null. Either every
+   glyph is written or, with the reason, none. */
+int fd_text(fd_buf *b, const fd_font *font, const char *utf8, size_t len, int32_t x, int32_t y, uint32_t colour,
+            int32_t *pen_x, int32_t *pen_y);
 
 /* The buffer's words: how many in *n, and, if out is not null, up to cap of them copied there. */
 int fd_words(const fd_buf *b, uint32_t *out, size_t cap, size_t *n);

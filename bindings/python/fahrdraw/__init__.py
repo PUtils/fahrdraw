@@ -17,7 +17,8 @@ REPLACE, OVER = 0, 1
 MAX_SIDE, SUB, MAX_FIXED = 2048, 16, 32768
 REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
            6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer',
-           10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image past the sources'}
+           10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image or glyph past the sources',
+           14: 'glyph out of range'}
 
 
 class FdError(Exception):
@@ -47,6 +48,25 @@ _lib.fd_rect.argtypes = [_p] + [_u32] * 5
 _lib.fd_tri.argtypes = [_p] + [_u32] * 7
 _lib.fd_blend.argtypes = [_p, _u32]
 _lib.fd_image.argtypes = [_p] + [_u32] * 14
+_lib.fd_glyph.argtypes = [_p] + [_u32] * 9
+
+
+class _GlyphInfo(ctypes.Structure):
+    _fields_ = [('codepoint', _u32), ('gx', _u32), ('gy', _u32), ('gw', _u32), ('gh', _u32),
+                ('bx', ctypes.c_int32), ('by', ctypes.c_int32), ('advance', ctypes.c_int32)]
+
+
+class _Kern(ctypes.Structure):
+    _fields_ = [('left', _u32), ('right', _u32), ('adjust', ctypes.c_int32)]
+
+
+class _Font(ctypes.Structure):
+    _fields_ = [('off', _u32), ('stride', _u32), ('line_height', ctypes.c_int32), ('nglyphs', _u32),
+                ('glyphs', ctypes.POINTER(_GlyphInfo)), ('nkerns', _u32), ('kerns', ctypes.POINTER(_Kern))]
+
+
+_lib.fd_text.argtypes = [_p, ctypes.POINTER(_Font), ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int32, ctypes.c_int32, _u32,
+                         ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(ctypes.c_int32)]
 _lib.fd_words.argtypes = [_p, ctypes.POINTER(_u32), ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
 _lib.fd_check.argtypes = [ctypes.POINTER(_u32), ctypes.c_size_t, ctypes.c_size_t, ctypes.POINTER(_u32 * 3)]
 _lib.fd_kernel.argtypes = [ctypes.POINTER(ctypes.c_size_t)]
@@ -88,6 +108,18 @@ class Buffer:
         """The iw x ih image at word off of the sources buffer, its source rect drawn over the destination rect."""
         _ok(_lib.fd_image(self._b, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity))
 
+    def glyph(self, off, stride, gx, gy, gw, gh, dx, dy, colour):
+        """The gw x gh coverage rect at gx, gy of the atlas at word off, copied 1:1 to dx, dy in colour."""
+        _ok(_lib.fd_glyph(self._b, off, stride, gx, gy, gw, gh, dx, dy, colour))
+
+    def text(self, font, s, x, y, colour):
+        """s (str or UTF-8 bytes) laid out from the pen at (x, y) on the baseline in a Font, one glyph command a visible glyph;
+        the pen's end."""
+        bs = s.encode('utf-8') if isinstance(s, str) else bytes(s)
+        px, py = ctypes.c_int32(), ctypes.c_int32()
+        _ok(_lib.fd_text(self._b, ctypes.byref(font._f), bs, len(bs), x, y, colour, ctypes.byref(px), ctypes.byref(py)))
+        return px.value, py.value
+
     def words(self):
         n = ctypes.c_size_t()
         _ok(_lib.fd_words(self._b, None, 0, ctypes.byref(n)))
@@ -102,6 +134,17 @@ class Buffer:
         out = (_u32 * n.value)()
         _ok(_lib.fd_bins(self._b, tile, out, n.value, ctypes.byref(n), ctypes.byref(longest)))
         return list(out), longest.value
+
+
+class Font:
+    """A glyph table for Buffer.text: the atlas at word off of the sources buffer, stride words a row; glyphs {codepoint: (gx, gy,
+    gw, gh, bx, by, advance)}; kerns {(left, right): adjust}. tools/fahrdraw atlas makes one from a font file."""
+    def __init__(self, off, stride, line_height, glyphs, kerns=None):
+        gl = sorted(glyphs.items())
+        kl = sorted((kerns or {}).items())
+        self._g = (_GlyphInfo * max(1, len(gl)))(*[_GlyphInfo(cp, *v) for cp, v in gl])
+        self._k = (_Kern * max(1, len(kl)))(*[_Kern(l, r, v) for (l, r), v in kl])
+        self._f = _Font(off, stride, line_height, len(gl), self._g, len(kl), self._k)
 
 
 def check(words, sources=0):

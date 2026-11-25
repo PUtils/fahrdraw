@@ -110,6 +110,86 @@ int fd_image(fd_buf *b, uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride,
     return emit(b, 5, a, 14);
 }
 
+int fd_glyph(fd_buf *b, uint32_t off, uint32_t stride, uint32_t gx, uint32_t gy, uint32_t gw, uint32_t gh, uint32_t dx, uint32_t dy,
+             uint32_t colour) {
+    uint32_t a[] = {off, stride, gx, gy, gw, gh, dx, dy, colour};
+    return emit(b, 6, a, 9);
+}
+
+/* Text layout: the one part of the library that decides something in C. It is tested against tools/fdtools/text.py, not proved;
+   every glyph command it writes still goes through the proved emit. */
+static uint32_t utf8_next(const unsigned char *s, size_t len, size_t *i) {
+    unsigned c = s[*i];
+    int n = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+    if (n == 0) { (*i)++; return c; }
+    if (n < 0 || *i + n >= len) { (*i)++; return 0xFFFD; }
+    uint32_t cp = c & (0x3F >> n);
+    for (int j = 1; j <= n; j++) {
+        unsigned d = s[*i + j];
+        if ((d & 0xC0) != 0x80) { (*i)++; return 0xFFFD; }
+        cp = (cp << 6) | (d & 0x3F);
+    }
+    static const uint32_t least[] = {0, 0x80, 0x800, 0x10000};
+    if (cp < least[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) { (*i)++; return 0xFFFD; }
+    *i += n + 1;
+    return cp;
+}
+
+static const fd_glyph_info *find_glyph(const fd_font *f, uint32_t cp) {
+    uint32_t lo = 0, hi = f->nglyphs;
+    while (lo < hi) {
+        uint32_t m = lo + (hi - lo) / 2;
+        if (f->glyphs[m].codepoint < cp) lo = m + 1; else hi = m;
+    }
+    return lo < f->nglyphs && f->glyphs[lo].codepoint == cp ? &f->glyphs[lo] : NULL;
+}
+
+static int32_t kerning(const fd_font *f, uint32_t l, uint32_t r) {
+    uint32_t lo = 0, hi = f->nkerns;
+    while (lo < hi) {
+        uint32_t m = lo + (hi - lo) / 2;
+        const fd_kern *k = &f->kerns[m];
+        if (k->left < l || (k->left == l && k->right < r)) lo = m + 1; else hi = m;
+    }
+    return lo < f->nkerns && f->kerns[lo].left == l && f->kerns[lo].right == r ? f->kerns[lo].adjust : 0;
+}
+
+int fd_text(fd_buf *b, const fd_font *font, const char *utf8, size_t len, int32_t x, int32_t y, uint32_t colour,
+            int32_t *pen_x, int32_t *pen_y) {
+    if (!ready) return FD_E_STATE;
+    if (b == NULL || font == NULL || (utf8 == NULL && len > 0) || (font->glyphs == NULL && font->nglyphs > 0) ||
+        (font->kerns == NULL && font->nkerns > 0)) return FD_E_ARG;
+    uint8_t *w = b->k + BLOCK;
+    uint64_t used = get(b->k + 40), count = get(w + 16);
+    int64_t W = (int64_t)get(w + 24), H = (int64_t)get(w + 32);
+    int64_t px = x, py = y;
+    uint32_t prev = 0;
+    int have_prev = 0;
+    size_t i = 0;
+    while (i < len) {
+        uint32_t cp = utf8_next((const unsigned char *)utf8, len, &i);
+        if (cp == '\n') { px = x; py += font->line_height; have_prev = 0; continue; }
+        const fd_glyph_info *g = find_glyph(font, cp);
+        if (g == NULL) g = find_glyph(font, 0xFFFD);
+        if (g == NULL) g = find_glyph(font, '?');
+        if (g == NULL) continue;
+        if (have_prev) px += kerning(font, prev, g->codepoint);
+        prev = g->codepoint; have_prev = 1;
+        int64_t dx = px + g->bx, dy = py - g->by, gx = g->gx, gy = g->gy, gw = g->gw, gh = g->gh;
+        if (dx < 0) { gx -= dx; gw += dx; dx = 0; }
+        if (dy < 0) { gy -= dy; gh += dy; dy = 0; }
+        if (gw > 0 && gh > 0 && dx < W && dy < H) {
+            int r = fd_glyph(b, font->off, font->stride, (uint32_t)gx, (uint32_t)gy, (uint32_t)gw, (uint32_t)gh, (uint32_t)dx,
+                             (uint32_t)dy, colour);
+            if (r != FD_OK) { put(b->k + 40, used); put(w + 16, count); return r; }
+        }
+        px += g->advance;
+    }
+    if (pen_x != NULL) *pen_x = (int32_t)px;
+    if (pen_y != NULL) *pen_y = (int32_t)py;
+    return FD_OK;
+}
+
 int fd_words(const fd_buf *b, uint32_t *out, size_t cap, size_t *n) {
     if (!ready) return FD_E_STATE;
     if (b == NULL || n == NULL) return FD_E_ARG;

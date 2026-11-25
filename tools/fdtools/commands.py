@@ -75,10 +75,10 @@ def image_fits(args, ilen):
 
 def glyph_ok(args):
     """Whether a glyph command's fields are valid: a nonempty rect of at most MAX_SIDE a side, inside an atlas row of stride words
-    and the atlas's first MAX_ATLAS_ROWS rows, placed inside the largest image, in a premultiplied colour."""
+    and the atlas's first MAX_ATLAS_ROWS rows, placed inside the largest image. (Its colour is checked as every colour is.)"""
     off, stride, gx, gy, gw, gh, dx, dy, col = args
     return (0 < stride <= MAX_SIDE and 0 < gw <= MAX_SIDE and 0 < gh <= MAX_SIDE and gx + gw <= 4 * stride and
-            gy + gh <= MAX_ATLAS_ROWS and dx <= MAX_SIDE and dy <= MAX_SIDE and premultiplied(col))
+            gy + gh <= MAX_ATLAS_ROWS and dx <= MAX_SIDE and dy <= MAX_SIDE)
 
 
 def glyph_fits(args, ilen):
@@ -100,7 +100,7 @@ def check(words, ilen=0):
         if pc >= len(words) or words[pc] not in SIZE or pc + SIZE[words[pc]] > len(words):
             raise Refused('command %d' % len(cmds))
         op, args = words[pc], words[pc + 1:pc + SIZE[words[pc]]]
-        if op in (CLEAR, RECT, TRI) and not premultiplied(args[-1]):
+        if op in (CLEAR, RECT, TRI, GLYPH) and not premultiplied(args[-1]):
             raise Refused('colour not premultiplied')
         if op == RECT and not all(0 <= v <= MAX_SIDE for v in args[:4]):
             raise Refused('rectangle')

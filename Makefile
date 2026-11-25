@@ -30,7 +30,7 @@ build/fdinterp: $(NF)/test/harness_load.pnk $(NF)/gpu.pnk $(NF)/gpuops.pnk $(NF)
 	cc -O2 -o $@ build/fdinterp.S $(NF)/test/harness_ffi.c "$(CAKE)/basis_ffi.c"
 
 # The shared vectors every binding replays, written from the Python reference.
-build/vectors.txt: tests/make_vectors.py tests/test_core.py tests/test_raster.py tools/fdtools/commands.py tools/fdtools/kernel.py
+build/vectors.txt: tests/make_vectors.py tests/test_core.py tests/test_glyph.py tests/test_raster.py tools/fdtools/commands.py tools/fdtools/kernel.py
 	mkdir -p build
 	python3 tests/make_vectors.py $@
 
@@ -62,6 +62,8 @@ test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib test-bindings
 	python3 tests/test_rule.py
 	python3 tests/test_raster.py
 	python3 tests/test_image.py
+	python3 tests/test_glyph.py
+	python3 tests/test_text.py
 
 clean:
 	rm -rf build

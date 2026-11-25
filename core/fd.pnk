@@ -5,6 +5,7 @@
 // interpreter holds buffers: MAGIC, VERSION, count, width, height, then count commands, each an opcode and its words:
 //   1 colour | 2 x0 y0 x1 y1 colour | 3 x0 y0 x1 y1 x2 y2 colour | 4 mode
 //   5 off iw ih stride dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 filter opacity: an image in the sources buffer, drawn over a rect
+//   6 off stride gx gy gw gh dx dy colour: a glyph's coverages in an atlas in the sources buffer, drawn 1:1 at dx, dy
 // A colour is premultiplied: red, green and blue no more than alpha. Rectangle coordinates are pixels up to 2048, triangle vertices
 // 1/16 pixel below 32768, an image at most 2048 a side, so every value the kernel computes fits its 32 bits.
 //
@@ -17,7 +18,7 @@
 // An answer is 0 for done, or why not:
 //   1 header  2 size  3 a command missing, cut short or unknown  4 colour not premultiplied  5 rectangle out of range
 //   6 triangle out of range  7 blend mode  8 words after the last command  9 no room in the buffer  11 a tile size not 1 to 2048 (bins)
-//   12 an image out of range  13 an image reaching past the sources
+//   12 an image out of range  13 an image or glyph reaching past the sources  14 a glyph out of range
 
 // The command at cell a, with opcode op and z words, all of them in the buffer: 0 if the kernel may run it with a sources buffer of
 // ilen words, or why not.
@@ -68,6 +69,26 @@ fun cmd_ok(1 a, 1 op, 1 z, 1 ilen) {
     if (32767 <+ (lds 1 (a + 40))) { return 6; }
     if (32767 <+ (lds 1 (a + 48))) { return 6; }
   }
+  if (op == 6) {
+    var sd = lds 1 (a + 16);
+    var gx = lds 1 (a + 24);
+    var gy = lds 1 (a + 32);
+    var gw = lds 1 (a + 40);
+    var gh = lds 1 (a + 48);
+    if (sd == 0) { return 14; }
+    if (2048 <+ sd) { return 14; }
+    if (gw == 0) { return 14; }
+    if (2048 <+ gw) { return 14; }
+    if (gh == 0) { return 14; }
+    if (2048 <+ gh) { return 14; }
+    if (8192 <+ gx) { return 14; }
+    if ((sd << 2) <+ (gx + gw)) { return 14; }
+    if (65536 <+ gy) { return 14; }
+    if (65536 <+ (gy + gh)) { return 14; }
+    if (2048 <+ (lds 1 (a + 56))) { return 14; }
+    if (2048 <+ (lds 1 (a + 64))) { return 14; }
+    if (ilen <=+ ((lds 1 (a + 8)) + ((((gy + gh) - 1) * sd) + (((gx + gw) - 1) >> 2)))) { return 13; }
+  }
   return 0;
 }
 
@@ -78,6 +99,7 @@ fun csize(1 op) {
   if (op == 3) { return 8; }
   if (op == 4) { return 2; }
   if (op == 5) { return 15; }
+  if (op == 6) { return 10; }
   return 0;
 }
 

@@ -11,6 +11,7 @@ import fahrdraw  # noqa: E402
 from fdtools import bins as B, commands as C, interp, kernel, reference  # noqa: E402
 from test_raster import scene  # noqa: E402
 from test_image import iscene  # noqa: E402
+from test_glyph import gscene  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser()
@@ -21,8 +22,10 @@ def main():
     assert fahrdraw.kernel_tiled() == kernel.words(kernel.tiled())
     bad, binnings, jobs, wants = 0, 0, [], []
     for _ in range(a.count):
-        if r.random() < 0.5: (words, img), src = scene(r), [0]
-        else: words, img, src = iscene(r)
+        k = r.random()
+        if k < 0.4: (words, img), src = scene(r), [0]
+        elif k < 0.7: words, img, src = iscene(r)
+        else: words, img, src = gscene(r)
         w, h, cmds = C.check(words, len(src))
         b = fahrdraw.Buffer(w, h, len(words))
         for c in cmds:
@@ -31,6 +34,7 @@ def main():
             elif op == C.RECT: b.rect(*c[1:])
             elif op == C.TRI: b.tri(*c[1:])
             elif op == C.IMAGE: b.image(*c[1:])
+            elif op == C.GLYPH: b.glyph(*c[1:])
             else: b.blend(c[1])
         for T in (1, 2, 3, 5, 8, 16, 2048, r.randrange(1, 40)):
             got, longest = b.bins(T)
