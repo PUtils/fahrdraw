@@ -75,7 +75,9 @@ val touches_def = Define `
     (MIN x0 (MIN x1 x2) <= 16 * ((tx + 1) * ts - 1) + 8 /\ 16 * (tx * ts) + 8 <= MAX x0 (MAX x1 x2) /\
      MIN y0 (MIN y1 y2) <= 16 * ((ty + 1) * ts - 1) + 8 /\ 16 * (ty * ts) + 8 <= MAX y0 (MAX y1 y2)) /\
   touches ts tx ty (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
-    (dx0 < (tx + 1) * ts /\ tx * ts < dx1 /\ dy0 < (ty + 1) * ts /\ ty * ts < dy1)`;
+    (dx0 < (tx + 1) * ts /\ tx * ts < dx1 /\ dy0 < (ty + 1) * ts /\ ty * ts < dy1) /\
+  touches ts tx ty (Glyph off st gx gy gw gh dx dy c) =
+    (dx < (tx + 1) * ts /\ tx * ts < dx + gw /\ dy < (ty + 1) * ts /\ ty * ts < dy + gh)`;
 val in_tile = prove(``0 < ts ==> (p DIV ts) * ts <= p /\ p < (p DIV ts + 1) * ts /\ p <= (p DIV ts + 1) * ts - 1``,
   strip_tac >> qspec_then `ts` mp_tac arithmeticTheory.DIVISION >> simp[] >> disch_then (qspec_then `p` strip_assume_tac) >>
   `p MOD ts < ts` by simp[] >> rpt conj_tac >> decide_tac);

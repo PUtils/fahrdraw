@@ -15,6 +15,9 @@ Datatype:
       | Image num num num num num num num num num num num num num num
           (* off iw ih stride dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 filter opacity: the iw x ih pixels at off in the sources, row y at
              off + y * stride; its source rect sx0 <= x < sx1, sy0 <= y < sy1 drawn over dx0 <= x < dx1, dy0 <= y < dy1 *)
+      | Glyph num num num num num num num num word32
+          (* off stride gx gy gw gh dx dy colour: the gw x gh coverage rect at gx, gy of the atlas at off in the sources, four
+             8-bit coverages a word, drawn 1:1 over dx <= x < dx + gw, dy <= y < dy + gh *)
 End
 
 (* ---- The format ---- *)
@@ -48,6 +51,18 @@ Definition image_ok_def:
     0 < iw /\ iw <= max_side /\ 0 < ih /\ ih <= max_side /\ iw <= st /\ st <= max_side /\
     dx0 <= max_side /\ dy0 <= max_side /\ dx1 <= max_side /\ dy1 <= max_side /\
     sx0 < sx1 /\ sx1 <= iw /\ sy0 < sy1 /\ sy1 <= ih /\ f <= 1 /\ opa <= 255
+End
+
+Definition max_rows_def:
+  max_rows = 65536n
+End
+
+(* A glyph command's fields, but for where its atlas is and its colour: rows of 1 to max_side words, a nonempty rect of at most
+   max_side a side inside a row and the atlas's first max_rows rows, placed inside the largest image. *)
+Definition glyph_ok_def:
+  glyph_ok st gx gy gw gh dx dy <=>
+    0 < st /\ st <= max_side /\ 0 < gw /\ gw <= max_side /\ 0 < gh /\ gh <= max_side /\ gx + gw <= 4 * st /\
+    gy + gh <= max_rows /\ dx <= max_side /\ (dy : num) <= max_side
 End
 
 (* The commands of a buffer's words after its header, count of them, or NONE if they are not exactly count well-formed commands. *)
@@ -84,6 +99,13 @@ Definition dcmds_def:
                                   (w2n sx0) (w2n sy0) (w2n sx1) (w2n sy1) (w2n f) (w2n opa))) (dcmds n ws)
              else NONE
          | _ => NONE)
+      else if op = 6w then
+        (case ws of
+           off :: st :: gx :: gy :: gw :: gh :: dx :: dy :: c :: ws =>
+             if premul c /\ glyph_ok (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) then
+               OPTION_MAP (CONS (Glyph (w2n off) (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) c)) (dcmds n ws)
+             else NONE
+         | _ => NONE)
       else NONE
 End
 
@@ -91,7 +113,10 @@ End
    cannot know it, and refuses an image that reaches past it. *)
 Definition srcs_ok_def:
   srcs_ok ilen cs <=>
-    EVERY (\c. case c of Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa => off + (ih - 1) * st + iw <= ilen | _ => T) cs
+    EVERY (\c. case c of
+                 Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa => off + (ih - 1) * st + iw <= ilen
+               | Glyph off st gx gy gw gh dx dy col => off + (gy + gh - 1) * st + (gx + gw - 1) DIV 4 < ilen
+               | _ => T) cs
 End
 
 (* A command buffer: its size and its commands, if the checker passes it. *)
@@ -186,6 +211,20 @@ Definition sample_def:
       (n2w (MIN (sc 0) (sc 3) + 256 * MIN (sc 1) (sc 3) + 65536 * MIN (sc 2) (sc 3) + 16777216 * sc 3) : word32)
 End
 
+(* ---- A glyph ---- *)
+
+(* The atlas's coverage at (x, y): byte x MOD 4 of word off + y * st + x DIV 4. *)
+Definition coverage_def:
+  coverage (src : word32 list) off st x y = chan (EL (off + y * st + x DIV 4) src) (x MOD 4)
+End
+
+(* A colour with every channel scaled by a coverage, rounded to nearest; premultiplied when the colour is. *)
+Definition tint_def:
+  tint c cov =
+    let sc = \i. (chan c i * cov + 127) DIV 255 in
+      (n2w (sc 0 + 256 * sc 1 + 65536 * sc 2 + 16777216 * sc 3) : word32)
+End
+
 Definition cstep_def:
   cstep src px py (p, mode) (Clear c) = (c, mode) /\
   cstep src px py (p, mode) (Blend m) = (p, m) /\
@@ -196,7 +235,10 @@ Definition cstep_def:
        then paint mode c p else p, mode) /\
   cstep src px py (p, mode) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
     (if dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
-       paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p, mode)
+       paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p, mode) /\
+  cstep src px py (p, mode) (Glyph off st gx gy gw gh dx dy c) =
+    (if dx <= px /\ px < dx + gw /\ dy <= py /\ py < dy + gh then
+       paint mode (tint c (coverage src off st (gx + px - dx) (gy + py - dy))) p else p, mode)
 End
 
 (* The pixel (px, py) becomes, from p, under commands cs reading images from the sources src. *)

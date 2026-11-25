@@ -163,6 +163,37 @@ Definition rk_image_def:
                             (Set 5 (Bin IAdd (Reg 5) (Const 15w))))))))))))))))
 End
 
+Definition rk_tint_def:
+  rk_tint =
+  (Seq (Set 46 (Bin UDiv (Bin IAdd (Bin IMul (Bin IAnd (Bin UShr (Reg 0) (Const 0w)) (Const 255w)) (Reg 31)) (Const 127w)) (Const 255w)))
+    (Seq (Set 47 (Bin UDiv (Bin IAdd (Bin IMul (Bin IAnd (Bin UShr (Reg 0) (Const 8w)) (Const 255w)) (Reg 31)) (Const 127w)) (Const 255w)))
+      (Seq (Set 48 (Bin UDiv (Bin IAdd (Bin IMul (Bin IAnd (Bin UShr (Reg 0) (Const 16w)) (Const 255w)) (Reg 31)) (Const 127w)) (Const 255w)))
+        (Seq (Set 49 (Bin UDiv (Bin IAdd (Bin IMul (Bin IAnd (Bin UShr (Reg 0) (Const 24w)) (Const 255w)) (Reg 31)) (Const 127w)) (Const 255w)))
+          (Seq (Set 0 (Bin IOr (Bin IOr (Reg 46) (Bin IShl (Reg 47) (Const 8w))) (Bin IOr (Bin IShl (Reg 48) (Const 16w)) (Bin IShl (Reg 49) (Const 24w)))))
+            rk_paint)))))
+End
+
+Definition rk_glyph_def:
+  rk_glyph =
+  (Seq (Load 40 (Buf 0) (Bin IAdd (Reg 5) (Const 1w)))
+    (Seq (Load 41 (Buf 0) (Bin IAdd (Reg 5) (Const 2w)))
+      (Seq (Load 29 (Buf 0) (Bin IAdd (Reg 5) (Const 3w)))
+        (Seq (Load 35 (Buf 0) (Bin IAdd (Reg 5) (Const 4w)))
+          (Seq (Load 32 (Buf 0) (Bin IAdd (Reg 5) (Const 5w)))
+            (Seq (Load 38 (Buf 0) (Bin IAdd (Reg 5) (Const 6w)))
+              (Seq (Load 6 (Buf 0) (Bin IAdd (Reg 5) (Const 7w)))
+                (Seq (Load 7 (Buf 0) (Bin IAdd (Reg 5) (Const 8w)))
+                  (Seq (Load 0 (Buf 0) (Bin IAdd (Reg 5) (Const 9w)))
+                    (Seq (If (Bin IAnd (Bin IAnd (Bin ULe (Reg 6) (Reg 10)) (Bin ULt (Reg 10) (Bin IAdd (Reg 6) (Reg 32)))) (Bin IAnd (Bin ULe (Reg 7) (Reg 11)) (Bin ULt (Reg 11) (Bin IAdd (Reg 7) (Reg 38)))))
+                        (Seq (Set 28 (Bin IAdd (Reg 29) (Bin ISub (Reg 10) (Reg 6))))
+                          (Seq (Set 34 (Bin IAdd (Reg 35) (Bin ISub (Reg 11) (Reg 7))))
+                            (Seq (Load 42 (Buf 2) (Bin IAdd (Reg 40) (Bin IAdd (Bin IMul (Reg 34) (Reg 41)) (Bin UDiv (Reg 28) (Const 4w)))))
+                              (Seq (Set 31 (Bin IAnd (Bin UShr (Bin UShr (Reg 42) (Bin IMul (Const 8w) (Bin URem (Reg 28) (Const 4w)))) (Const 0w)) (Const 255w)))
+                                rk_tint))))
+                        Skip)
+                      (Set 5 (Bin IAdd (Reg 5) (Const 10w)))))))))))))
+End
+
 Definition rk_step_def:
   rk_step =
   (Seq (Load 18 (Buf 0) (Reg 5))
@@ -176,7 +207,9 @@ Definition rk_step_def:
             rk_blend
             (If (Bin IEq (Reg 18) (Const 5w))
               rk_image
-              Skip))))))
+              (If (Bin IEq (Reg 18) (Const 6w))
+                rk_glyph
+                Skip)))))))
 End
 
 Definition raster_def:
