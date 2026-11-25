@@ -159,8 +159,43 @@ Definition raster_words_def:
     255w; 0w; 16w; 6w; 1w; 2w; 8w; 8w; 1w; 2w; 8w; 10w; 8w; 0w; 8w; 7w;
     8w; 11w; 1w; 0w; 0w; 24w; 0w; 255w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w;
     8w; 11w; 1w; 3w; 0w; 24w; 0w; 255w; 1w; 1w; 0w; 127w; 0w; 255w; 0w; 24w;
-    1w; 3w; 1w; 2w; 0w; 1w; 5w; 8w; 0w; 1w; 5w; 0w; 15w; 0w; 3w; 2w;
-    1w; 19w; 1w; 3w; 0w
+    1w; 3w; 1w; 2w; 0w; 1w; 5w; 8w; 0w; 1w; 5w; 0w; 15w; 7w; 8w; 13w;
+    1w; 18w; 0w; 6w; 6w; 2w; 40w; 1w; 8w; 0w; 1w; 5w; 0w; 1w; 6w; 2w;
+    41w; 1w; 8w; 0w; 1w; 5w; 0w; 2w; 6w; 2w; 29w; 1w; 8w; 0w; 1w; 5w;
+    0w; 3w; 6w; 2w; 35w; 1w; 8w; 0w; 1w; 5w; 0w; 4w; 6w; 2w; 32w; 1w;
+    8w; 0w; 1w; 5w; 0w; 5w; 6w; 2w; 38w; 1w; 8w; 0w; 1w; 5w; 0w; 6w;
+    6w; 2w; 6w; 1w; 8w; 0w; 1w; 5w; 0w; 7w; 6w; 2w; 7w; 1w; 8w; 0w;
+    1w; 5w; 0w; 8w; 6w; 2w; 0w; 1w; 8w; 0w; 1w; 5w; 0w; 9w; 6w; 7w;
+    8w; 7w; 8w; 7w; 8w; 17w; 1w; 6w; 1w; 10w; 8w; 15w; 1w; 10w; 8w; 0w;
+    1w; 6w; 1w; 32w; 8w; 7w; 8w; 17w; 1w; 7w; 1w; 11w; 8w; 15w; 1w; 11w;
+    8w; 0w; 1w; 7w; 1w; 38w; 6w; 1w; 28w; 8w; 0w; 1w; 29w; 8w; 1w; 1w;
+    10w; 1w; 6w; 6w; 1w; 34w; 8w; 0w; 1w; 35w; 8w; 1w; 1w; 11w; 1w; 7w;
+    6w; 2w; 42w; 3w; 8w; 0w; 1w; 40w; 8w; 0w; 8w; 2w; 1w; 34w; 1w; 41w;
+    8w; 3w; 1w; 28w; 0w; 4w; 6w; 1w; 31w; 8w; 7w; 8w; 11w; 8w; 11w; 1w;
+    42w; 8w; 2w; 0w; 8w; 8w; 5w; 1w; 28w; 0w; 4w; 0w; 0w; 0w; 255w; 6w;
+    1w; 46w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 0w;
+    0w; 255w; 1w; 31w; 0w; 127w; 0w; 255w; 6w; 1w; 47w; 8w; 3w; 8w; 0w; 8w;
+    2w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 8w; 0w; 255w; 1w; 31w; 0w; 127w; 0w;
+    255w; 6w; 1w; 48w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 0w;
+    0w; 16w; 0w; 255w; 1w; 31w; 0w; 127w; 0w; 255w; 6w; 1w; 49w; 8w; 3w; 8w;
+    0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 24w; 0w; 255w; 1w; 31w; 0w;
+    127w; 0w; 255w; 6w; 1w; 0w; 8w; 8w; 8w; 8w; 1w; 46w; 8w; 10w; 1w; 47w;
+    0w; 8w; 8w; 8w; 8w; 10w; 1w; 48w; 0w; 16w; 8w; 10w; 1w; 49w; 0w; 24w;
+    7w; 8w; 13w; 1w; 4w; 0w; 0w; 1w; 3w; 1w; 0w; 6w; 1w; 1w; 8w; 1w;
+    0w; 255w; 8w; 11w; 1w; 0w; 0w; 24w; 6w; 1w; 2w; 0w; 0w; 6w; 1w; 2w;
+    8w; 8w; 1w; 2w; 8w; 10w; 8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 0w;
+    0w; 255w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w; 0w; 0w;
+    0w; 255w; 1w; 1w; 0w; 127w; 0w; 255w; 0w; 0w; 6w; 1w; 2w; 8w; 8w; 1w;
+    2w; 8w; 10w; 8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 8w; 0w; 255w; 8w;
+    3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w; 0w; 8w; 0w; 255w; 1w;
+    1w; 0w; 127w; 0w; 255w; 0w; 8w; 6w; 1w; 2w; 8w; 8w; 1w; 2w; 8w; 10w;
+    8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 16w; 0w; 255w; 8w; 3w; 8w; 0w;
+    8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w; 0w; 16w; 0w; 255w; 1w; 1w; 0w; 127w;
+    0w; 255w; 0w; 16w; 6w; 1w; 2w; 8w; 8w; 1w; 2w; 8w; 10w; 8w; 0w; 8w;
+    7w; 8w; 11w; 1w; 0w; 0w; 24w; 0w; 255w; 8w; 3w; 8w; 0w; 8w; 2w; 8w;
+    7w; 8w; 11w; 1w; 3w; 0w; 24w; 0w; 255w; 1w; 1w; 0w; 127w; 0w; 255w; 0w;
+    24w; 1w; 3w; 1w; 2w; 0w; 1w; 5w; 8w; 0w; 1w; 5w; 0w; 10w; 0w; 3w;
+    2w; 1w; 19w; 1w; 3w; 0w
   ]
 End
 
@@ -326,7 +361,42 @@ Definition tiled_words_def:
     10w; 8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 24w; 0w; 255w; 8w; 3w; 8w;
     0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w; 0w; 24w; 0w; 255w; 1w; 1w; 0w;
     127w; 0w; 255w; 0w; 24w; 1w; 3w; 1w; 2w; 0w; 1w; 5w; 8w; 0w; 1w; 5w;
-    0w; 15w; 0w; 0w; 3w; 2w; 1w; 19w; 1w; 3w; 0w
+    0w; 15w; 7w; 8w; 13w; 1w; 18w; 0w; 6w; 6w; 2w; 40w; 1w; 8w; 0w; 1w;
+    5w; 0w; 1w; 6w; 2w; 41w; 1w; 8w; 0w; 1w; 5w; 0w; 2w; 6w; 2w; 29w;
+    1w; 8w; 0w; 1w; 5w; 0w; 3w; 6w; 2w; 35w; 1w; 8w; 0w; 1w; 5w; 0w;
+    4w; 6w; 2w; 32w; 1w; 8w; 0w; 1w; 5w; 0w; 5w; 6w; 2w; 38w; 1w; 8w;
+    0w; 1w; 5w; 0w; 6w; 6w; 2w; 6w; 1w; 8w; 0w; 1w; 5w; 0w; 7w; 6w;
+    2w; 7w; 1w; 8w; 0w; 1w; 5w; 0w; 8w; 6w; 2w; 0w; 1w; 8w; 0w; 1w;
+    5w; 0w; 9w; 6w; 7w; 8w; 7w; 8w; 7w; 8w; 17w; 1w; 6w; 1w; 10w; 8w;
+    15w; 1w; 10w; 8w; 0w; 1w; 6w; 1w; 32w; 8w; 7w; 8w; 17w; 1w; 7w; 1w;
+    11w; 8w; 15w; 1w; 11w; 8w; 0w; 1w; 7w; 1w; 38w; 6w; 1w; 28w; 8w; 0w;
+    1w; 29w; 8w; 1w; 1w; 10w; 1w; 6w; 6w; 1w; 34w; 8w; 0w; 1w; 35w; 8w;
+    1w; 1w; 11w; 1w; 7w; 6w; 2w; 42w; 3w; 8w; 0w; 1w; 40w; 8w; 0w; 8w;
+    2w; 1w; 34w; 1w; 41w; 8w; 3w; 1w; 28w; 0w; 4w; 6w; 1w; 31w; 8w; 7w;
+    8w; 11w; 8w; 11w; 1w; 42w; 8w; 2w; 0w; 8w; 8w; 5w; 1w; 28w; 0w; 4w;
+    0w; 0w; 0w; 255w; 6w; 1w; 46w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w;
+    11w; 1w; 0w; 0w; 0w; 0w; 255w; 1w; 31w; 0w; 127w; 0w; 255w; 6w; 1w; 47w;
+    8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 8w; 0w; 255w;
+    1w; 31w; 0w; 127w; 0w; 255w; 6w; 1w; 48w; 8w; 3w; 8w; 0w; 8w; 2w; 8w;
+    7w; 8w; 11w; 1w; 0w; 0w; 16w; 0w; 255w; 1w; 31w; 0w; 127w; 0w; 255w; 6w;
+    1w; 49w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 24w;
+    0w; 255w; 1w; 31w; 0w; 127w; 0w; 255w; 6w; 1w; 0w; 8w; 8w; 8w; 8w; 1w;
+    46w; 8w; 10w; 1w; 47w; 0w; 8w; 8w; 8w; 8w; 10w; 1w; 48w; 0w; 16w; 8w;
+    10w; 1w; 49w; 0w; 24w; 7w; 8w; 13w; 1w; 4w; 0w; 0w; 1w; 3w; 1w; 0w;
+    6w; 1w; 1w; 8w; 1w; 0w; 255w; 8w; 11w; 1w; 0w; 0w; 24w; 6w; 1w; 2w;
+    0w; 0w; 6w; 1w; 2w; 8w; 8w; 1w; 2w; 8w; 10w; 8w; 0w; 8w; 7w; 8w;
+    11w; 1w; 0w; 0w; 0w; 0w; 255w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w;
+    11w; 1w; 3w; 0w; 0w; 0w; 255w; 1w; 1w; 0w; 127w; 0w; 255w; 0w; 0w; 6w;
+    1w; 2w; 8w; 8w; 1w; 2w; 8w; 10w; 8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w;
+    0w; 8w; 0w; 255w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w;
+    0w; 8w; 0w; 255w; 1w; 1w; 0w; 127w; 0w; 255w; 0w; 8w; 6w; 1w; 2w; 8w;
+    8w; 1w; 2w; 8w; 10w; 8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 16w; 0w;
+    255w; 8w; 3w; 8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w; 0w; 16w; 0w;
+    255w; 1w; 1w; 0w; 127w; 0w; 255w; 0w; 16w; 6w; 1w; 2w; 8w; 8w; 1w; 2w;
+    8w; 10w; 8w; 0w; 8w; 7w; 8w; 11w; 1w; 0w; 0w; 24w; 0w; 255w; 8w; 3w;
+    8w; 0w; 8w; 2w; 8w; 7w; 8w; 11w; 1w; 3w; 0w; 24w; 0w; 255w; 1w; 1w;
+    0w; 127w; 0w; 255w; 0w; 24w; 1w; 3w; 1w; 2w; 0w; 1w; 5w; 8w; 0w; 1w;
+    5w; 0w; 10w; 0w; 0w; 3w; 2w; 1w; 19w; 1w; 3w; 0w
   ]
 End
 

@@ -122,6 +122,21 @@ def raster(named=False):
                     shade)),
                 set_('pc', b(ADD, R['pc'], c(15))))
 
+    # A glyph: inside its destination rect dx <= px < dx + gw, dy <= py < dy + gh, the atlas's coverage at (gx + px - dx,
+    # gy + py - dy), byte u % 4 of word off + v * stride + u / 4; the colour's channels scaled by it, then painted.
+    tint = seq(*[set_('c%d' % i, b(UDIV, b(ADD, b(MUL, chan(R['col'], i), R['fx']), c(127)), c(255))) for i in range(4)],
+               set_('col', b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))),
+               paint)
+    glyph = seq(arg('off', 1), arg('stride', 2), arg('sx0', 3), arg('sy0', 4), arg('sx1', 5), arg('sy1', 6),
+                arg('x0', 7), arg('y0', 8), arg('col', 9),
+                iff(b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], b(ADD, R['x0'], R['sx1']))),
+                         b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], b(ADD, R['y0'], R['sy1'])))), seq(
+                    set_('u', b(ADD, R['sx0'], b(SUB, R['px'], R['x0']))), set_('v', b(ADD, R['sy0'], b(SUB, R['py'], R['y0']))),
+                    load('t00', SRCS, b(ADD, R['off'], b(ADD, b(MUL, R['v'], R['stride']), b(UDIV, R['u'], c(4))))),
+                    set_('fx', chan(b(SHR, R['t00'], b(MUL, c(8), b(UREM, R['u'], c(4)))), 0)),
+                    tint)),
+                set_('pc', b(ADD, R['pc'], c(10))))
+
     clear = seq(arg('col', 1), set_('p', R['col']), set_('pc', b(ADD, R['pc'], c(2))))
     blend = seq(arg('mode', 1), set_('pc', b(ADD, R['pc'], c(2))))
 
@@ -130,10 +145,11 @@ def raster(named=False):
                    iff(b(EQ, R['op'], c(2)), rect,
                        iff(b(EQ, R['op'], c(3)), tri,
                            iff(b(EQ, R['op'], c(4)), blend,
-                               iff(b(EQ, R['op'], c(5)), image))))))
+                               iff(b(EQ, R['op'], c(5)), image,
+                                   iff(b(EQ, R['op'], c(6)), glyph)))))))
 
     parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
-                 shade=shade, image=image, step=step)
+                 shade=shade, image=image, tint=tint, glyph=glyph, step=step)
     body = seq(set_('t', ('GlobalId',)),
                load('w', CMDS, c(3)), load('h', CMDS, c(4)),
                iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
@@ -237,7 +253,7 @@ def hol_s(s, ind=0, names=()):
     raise ValueError(k)
 
 
-ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'step']
+ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'step']
 
 
 def hol_theory():

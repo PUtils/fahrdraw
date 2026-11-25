@@ -2,7 +2,7 @@
    words hol/fdWordsScript.sml proves decode to the kernels raster_correct and tiled_draws are about. */
 #include "fahrdraw.h"
 
-static const uint32_t raster_words[2405] = {
+static const uint32_t raster_words[2966] = {
     0u, 6u, 1u, 19u, 2u, 6u, 2u, 20u, 1u, 0u, 3u, 6u, 2u, 21u, 1u, 0u,
     4u, 7u, 8u, 15u, 1u, 19u, 8u, 2u, 1u, 20u, 1u, 21u, 6u, 1u, 10u, 8u,
     5u, 1u, 19u, 1u, 20u, 6u, 1u, 11u, 8u, 3u, 1u, 19u, 1u, 20u, 6u, 1u,
@@ -152,16 +152,51 @@ static const uint32_t raster_words[2405] = {
     255u, 0u, 16u, 6u, 1u, 2u, 8u, 8u, 1u, 2u, 8u, 10u, 8u, 0u, 8u, 7u,
     8u, 11u, 1u, 0u, 0u, 24u, 0u, 255u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u,
     8u, 11u, 1u, 3u, 0u, 24u, 0u, 255u, 1u, 1u, 0u, 127u, 0u, 255u, 0u, 24u,
-    1u, 3u, 1u, 2u, 0u, 1u, 5u, 8u, 0u, 1u, 5u, 0u, 15u, 0u, 3u, 2u,
-    1u, 19u, 1u, 3u, 0u,
+    1u, 3u, 1u, 2u, 0u, 1u, 5u, 8u, 0u, 1u, 5u, 0u, 15u, 7u, 8u, 13u,
+    1u, 18u, 0u, 6u, 6u, 2u, 40u, 1u, 8u, 0u, 1u, 5u, 0u, 1u, 6u, 2u,
+    41u, 1u, 8u, 0u, 1u, 5u, 0u, 2u, 6u, 2u, 29u, 1u, 8u, 0u, 1u, 5u,
+    0u, 3u, 6u, 2u, 35u, 1u, 8u, 0u, 1u, 5u, 0u, 4u, 6u, 2u, 32u, 1u,
+    8u, 0u, 1u, 5u, 0u, 5u, 6u, 2u, 38u, 1u, 8u, 0u, 1u, 5u, 0u, 6u,
+    6u, 2u, 6u, 1u, 8u, 0u, 1u, 5u, 0u, 7u, 6u, 2u, 7u, 1u, 8u, 0u,
+    1u, 5u, 0u, 8u, 6u, 2u, 0u, 1u, 8u, 0u, 1u, 5u, 0u, 9u, 6u, 7u,
+    8u, 7u, 8u, 7u, 8u, 17u, 1u, 6u, 1u, 10u, 8u, 15u, 1u, 10u, 8u, 0u,
+    1u, 6u, 1u, 32u, 8u, 7u, 8u, 17u, 1u, 7u, 1u, 11u, 8u, 15u, 1u, 11u,
+    8u, 0u, 1u, 7u, 1u, 38u, 6u, 1u, 28u, 8u, 0u, 1u, 29u, 8u, 1u, 1u,
+    10u, 1u, 6u, 6u, 1u, 34u, 8u, 0u, 1u, 35u, 8u, 1u, 1u, 11u, 1u, 7u,
+    6u, 2u, 42u, 3u, 8u, 0u, 1u, 40u, 8u, 0u, 8u, 2u, 1u, 34u, 1u, 41u,
+    8u, 3u, 1u, 28u, 0u, 4u, 6u, 1u, 31u, 8u, 7u, 8u, 11u, 8u, 11u, 1u,
+    42u, 8u, 2u, 0u, 8u, 8u, 5u, 1u, 28u, 0u, 4u, 0u, 0u, 0u, 255u, 6u,
+    1u, 46u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 0u,
+    0u, 255u, 1u, 31u, 0u, 127u, 0u, 255u, 6u, 1u, 47u, 8u, 3u, 8u, 0u, 8u,
+    2u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 8u, 0u, 255u, 1u, 31u, 0u, 127u, 0u,
+    255u, 6u, 1u, 48u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 0u,
+    0u, 16u, 0u, 255u, 1u, 31u, 0u, 127u, 0u, 255u, 6u, 1u, 49u, 8u, 3u, 8u,
+    0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 24u, 0u, 255u, 1u, 31u, 0u,
+    127u, 0u, 255u, 6u, 1u, 0u, 8u, 8u, 8u, 8u, 1u, 46u, 8u, 10u, 1u, 47u,
+    0u, 8u, 8u, 8u, 8u, 10u, 1u, 48u, 0u, 16u, 8u, 10u, 1u, 49u, 0u, 24u,
+    7u, 8u, 13u, 1u, 4u, 0u, 0u, 1u, 3u, 1u, 0u, 6u, 1u, 1u, 8u, 1u,
+    0u, 255u, 8u, 11u, 1u, 0u, 0u, 24u, 6u, 1u, 2u, 0u, 0u, 6u, 1u, 2u,
+    8u, 8u, 1u, 2u, 8u, 10u, 8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 0u,
+    0u, 255u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u, 0u, 0u,
+    0u, 255u, 1u, 1u, 0u, 127u, 0u, 255u, 0u, 0u, 6u, 1u, 2u, 8u, 8u, 1u,
+    2u, 8u, 10u, 8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 8u, 0u, 255u, 8u,
+    3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u, 0u, 8u, 0u, 255u, 1u,
+    1u, 0u, 127u, 0u, 255u, 0u, 8u, 6u, 1u, 2u, 8u, 8u, 1u, 2u, 8u, 10u,
+    8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 16u, 0u, 255u, 8u, 3u, 8u, 0u,
+    8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u, 0u, 16u, 0u, 255u, 1u, 1u, 0u, 127u,
+    0u, 255u, 0u, 16u, 6u, 1u, 2u, 8u, 8u, 1u, 2u, 8u, 10u, 8u, 0u, 8u,
+    7u, 8u, 11u, 1u, 0u, 0u, 24u, 0u, 255u, 8u, 3u, 8u, 0u, 8u, 2u, 8u,
+    7u, 8u, 11u, 1u, 3u, 0u, 24u, 0u, 255u, 1u, 1u, 0u, 127u, 0u, 255u, 0u,
+    24u, 1u, 3u, 1u, 2u, 0u, 1u, 5u, 8u, 0u, 1u, 5u, 0u, 10u, 0u, 3u,
+    2u, 1u, 19u, 1u, 3u, 0u,
 };
 
 const uint32_t *fd_kernel(size_t *n) {
-    if (n != NULL) *n = 2405;
+    if (n != NULL) *n = 2966;
     return raster_words;
 }
 
-static const uint32_t tiled_words[2475] = {
+static const uint32_t tiled_words[3036] = {
     0u, 6u, 1u, 19u, 2u, 6u, 2u, 20u, 1u, 0u, 3u, 6u, 2u, 21u, 1u, 0u,
     4u, 7u, 8u, 15u, 1u, 19u, 8u, 2u, 1u, 20u, 1u, 21u, 6u, 1u, 10u, 8u,
     5u, 1u, 19u, 1u, 20u, 6u, 1u, 11u, 8u, 3u, 1u, 19u, 1u, 20u, 6u, 1u,
@@ -316,10 +351,45 @@ static const uint32_t tiled_words[2475] = {
     10u, 8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 24u, 0u, 255u, 8u, 3u, 8u,
     0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u, 0u, 24u, 0u, 255u, 1u, 1u, 0u,
     127u, 0u, 255u, 0u, 24u, 1u, 3u, 1u, 2u, 0u, 1u, 5u, 8u, 0u, 1u, 5u,
-    0u, 15u, 0u, 0u, 3u, 2u, 1u, 19u, 1u, 3u, 0u,
+    0u, 15u, 7u, 8u, 13u, 1u, 18u, 0u, 6u, 6u, 2u, 40u, 1u, 8u, 0u, 1u,
+    5u, 0u, 1u, 6u, 2u, 41u, 1u, 8u, 0u, 1u, 5u, 0u, 2u, 6u, 2u, 29u,
+    1u, 8u, 0u, 1u, 5u, 0u, 3u, 6u, 2u, 35u, 1u, 8u, 0u, 1u, 5u, 0u,
+    4u, 6u, 2u, 32u, 1u, 8u, 0u, 1u, 5u, 0u, 5u, 6u, 2u, 38u, 1u, 8u,
+    0u, 1u, 5u, 0u, 6u, 6u, 2u, 6u, 1u, 8u, 0u, 1u, 5u, 0u, 7u, 6u,
+    2u, 7u, 1u, 8u, 0u, 1u, 5u, 0u, 8u, 6u, 2u, 0u, 1u, 8u, 0u, 1u,
+    5u, 0u, 9u, 6u, 7u, 8u, 7u, 8u, 7u, 8u, 17u, 1u, 6u, 1u, 10u, 8u,
+    15u, 1u, 10u, 8u, 0u, 1u, 6u, 1u, 32u, 8u, 7u, 8u, 17u, 1u, 7u, 1u,
+    11u, 8u, 15u, 1u, 11u, 8u, 0u, 1u, 7u, 1u, 38u, 6u, 1u, 28u, 8u, 0u,
+    1u, 29u, 8u, 1u, 1u, 10u, 1u, 6u, 6u, 1u, 34u, 8u, 0u, 1u, 35u, 8u,
+    1u, 1u, 11u, 1u, 7u, 6u, 2u, 42u, 3u, 8u, 0u, 1u, 40u, 8u, 0u, 8u,
+    2u, 1u, 34u, 1u, 41u, 8u, 3u, 1u, 28u, 0u, 4u, 6u, 1u, 31u, 8u, 7u,
+    8u, 11u, 8u, 11u, 1u, 42u, 8u, 2u, 0u, 8u, 8u, 5u, 1u, 28u, 0u, 4u,
+    0u, 0u, 0u, 255u, 6u, 1u, 46u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u,
+    11u, 1u, 0u, 0u, 0u, 0u, 255u, 1u, 31u, 0u, 127u, 0u, 255u, 6u, 1u, 47u,
+    8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 8u, 0u, 255u,
+    1u, 31u, 0u, 127u, 0u, 255u, 6u, 1u, 48u, 8u, 3u, 8u, 0u, 8u, 2u, 8u,
+    7u, 8u, 11u, 1u, 0u, 0u, 16u, 0u, 255u, 1u, 31u, 0u, 127u, 0u, 255u, 6u,
+    1u, 49u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 24u,
+    0u, 255u, 1u, 31u, 0u, 127u, 0u, 255u, 6u, 1u, 0u, 8u, 8u, 8u, 8u, 1u,
+    46u, 8u, 10u, 1u, 47u, 0u, 8u, 8u, 8u, 8u, 10u, 1u, 48u, 0u, 16u, 8u,
+    10u, 1u, 49u, 0u, 24u, 7u, 8u, 13u, 1u, 4u, 0u, 0u, 1u, 3u, 1u, 0u,
+    6u, 1u, 1u, 8u, 1u, 0u, 255u, 8u, 11u, 1u, 0u, 0u, 24u, 6u, 1u, 2u,
+    0u, 0u, 6u, 1u, 2u, 8u, 8u, 1u, 2u, 8u, 10u, 8u, 0u, 8u, 7u, 8u,
+    11u, 1u, 0u, 0u, 0u, 0u, 255u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u,
+    11u, 1u, 3u, 0u, 0u, 0u, 255u, 1u, 1u, 0u, 127u, 0u, 255u, 0u, 0u, 6u,
+    1u, 2u, 8u, 8u, 1u, 2u, 8u, 10u, 8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u,
+    0u, 8u, 0u, 255u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u,
+    0u, 8u, 0u, 255u, 1u, 1u, 0u, 127u, 0u, 255u, 0u, 8u, 6u, 1u, 2u, 8u,
+    8u, 1u, 2u, 8u, 10u, 8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 16u, 0u,
+    255u, 8u, 3u, 8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u, 0u, 16u, 0u,
+    255u, 1u, 1u, 0u, 127u, 0u, 255u, 0u, 16u, 6u, 1u, 2u, 8u, 8u, 1u, 2u,
+    8u, 10u, 8u, 0u, 8u, 7u, 8u, 11u, 1u, 0u, 0u, 24u, 0u, 255u, 8u, 3u,
+    8u, 0u, 8u, 2u, 8u, 7u, 8u, 11u, 1u, 3u, 0u, 24u, 0u, 255u, 1u, 1u,
+    0u, 127u, 0u, 255u, 0u, 24u, 1u, 3u, 1u, 2u, 0u, 1u, 5u, 8u, 0u, 1u,
+    5u, 0u, 10u, 0u, 0u, 3u, 2u, 1u, 19u, 1u, 3u, 0u,
 };
 
 const uint32_t *fd_kernel_tiled(size_t *n) {
-    if (n != NULL) *n = 2475;
+    if (n != NULL) *n = 3036;
     return tiled_words;
 }

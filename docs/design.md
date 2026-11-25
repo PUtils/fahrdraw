@@ -37,6 +37,7 @@ A command buffer is FahrGPU words, the same in every language:
 | `3, x0, y0, x1, y1, x2, y2, colour` | A triangle, fixed-point vertices, either winding |
 | `4, mode` | The blend mode for the commands after it: 0 replace, 1 source-over |
 | `5, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity` | An image: the `iw` x `ih` pixels at word `off` of the sources buffer, row `y` at `off + y * stride`; its source rect `sx0 <= x < sx1`, `sy0 <= y < sy1` drawn over the pixels `dx0 <= x < dx1`, `dy0 <= y < dy1` |
+| `6, off, stride, gx, gy, gw, gh, dx, dy, colour` | A glyph: the `gw` x `gh` coverage rect at `gx`, `gy` of the atlas at word `off` of the sources buffer, drawn 1:1 over the pixels `dx <= x < dx + gw`, `dy <= y < dy + gh` in `colour` scaled by the coverage |
 
 **Images** live in a sources buffer of premultiplied words, bound to the dispatch beside the command buffer and uploaded once, so a
 frame's commands stay small. A destination pixel's centre maps into the source rect in 1/256 source pixels; nearest takes the pixel
@@ -45,7 +46,15 @@ atlas cell never bleeds into its neighbours. The sample is scaled by `opacity / 
 (so any source words give a premultiplied colour), and it is painted in the current blend mode as a rectangle's colour is. The kernel
 cannot know a buffer's length, so the checker is given the sources' length and refuses an image that reaches past it.
 
-Later: gradients, clipping rectangles, text from glyph atlases. A
+**Text** is drawn from glyph atlases: a font rasterised once, outside fahrdraw, into 8-bit coverages, four to a word (pixel `x` of a
+row in byte `x % 4` of word `x // 4`), kept in the sources buffer beside the images. A glyph command copies one glyph's coverage
+rect 1:1 to whole-pixel positions, so text is as crisp as its atlas; each pixel gets the command's premultiplied colour with every
+channel scaled by the coverage, `(c * coverage + 127) / 255`, rounded down, painted in the current blend mode (in replace mode the
+glyph's whole rect is replaced, its uncovered pixels by 0). One atlas serves every colour. The library lays a string out from a
+glyph table (each glyph's rect, bearing and advance, and kerning pairs): left to right from a pen position, one glyph command a
+visible glyph, newlines back to the start a line height down. It parses no fonts; a tool turns a font into an atlas and its table.
+
+Later: gradients, clipping rectangles. A
 command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
 dispatch, so the kernel never sees one.
 

@@ -10,6 +10,10 @@ A command buffer is:  MAGIC, VERSION, count, width, height,  then count commands
                                       an image: the iw x ih pixels at off in the sources buffer, row y at off + y * stride, its
                                       source rect sx0 <= x < sx1, sy0 <= y < sy1 drawn over the pixels dx0 <= x < dx1, dy0 <= y < dy1,
                                       sampled at pixel centres, nearest (filter 0) or bilinear (1), scaled by opacity / 255
+    6 off stride gx gy gw gh dx dy colour
+                                      a glyph: the gw x gh coverage rect at gx, gy of the atlas at off in the sources buffer, four
+                                      8-bit coverages a word, row y at off + y * stride, pixel x in byte x % 4 of word x // 4; drawn
+                                      1:1 over the pixels dx <= x < dx + gw, dy <= y < dy + gh as colour scaled by the coverage
 
 The width and height are in the header because a FahrGPU kernel cannot read a dispatch's bounds; the only bound is count, which drives
 the kernel's loop. The checker's limits keep every value the kernel computes inside 32 bits, so the kernel and the specification agree.
@@ -22,8 +26,9 @@ MAX_SIDE = 2048             # pixels; so every fixed-point coordinate is below 2
 SUB = 16                    # fixed-point steps per pixel
 MAX_FIXED = MAX_SIDE * SUB  # vertices are 0 <= v < MAX_FIXED
 
-CLEAR, RECT, TRI, BLEND, IMAGE = 1, 2, 3, 4, 5
-SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15}
+CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH = 1, 2, 3, 4, 5, 6
+SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15, GLYPH: 10}
+MAX_ATLAS_ROWS = 65536      # a glyph's rows lie in the atlas's first MAX_ATLAS_ROWS rows
 REPLACE, OVER = 0, 1
 NEAREST, BILINEAR = 0, 1
 
@@ -41,8 +46,9 @@ def premultiplied(c):
 
 def encode(width, height, cmds):
     """cmds: tuples ('clear', colour), ('rect', x0, y0, x1, y1, colour), ('tri', x0, y0, x1, y1, x2, y2, colour), ('blend', mode),
-    ('image', off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity)."""
-    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE}
+    ('image', off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity),
+    ('glyph', off, stride, gx, gy, gw, gh, dx, dy, colour)."""
+    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE, 'glyph': GLYPH}
     words = [MAGIC, VERSION, len(cmds), width, height]
     for c in cmds:
         words += [ops[c[0]]] + list(c[1:])
@@ -65,6 +71,20 @@ def image_fits(args, ilen):
     """Whether an image command's image lies inside a sources buffer of ilen words."""
     off, iw, ih, stride = args[:4]
     return off + (ih - 1) * stride + iw <= ilen
+
+
+def glyph_ok(args):
+    """Whether a glyph command's fields are valid: a nonempty rect of at most MAX_SIDE a side, inside an atlas row of stride words
+    and the atlas's first MAX_ATLAS_ROWS rows, placed inside the largest image, in a premultiplied colour."""
+    off, stride, gx, gy, gw, gh, dx, dy, col = args
+    return (0 < stride <= MAX_SIDE and 0 < gw <= MAX_SIDE and 0 < gh <= MAX_SIDE and gx + gw <= 4 * stride and
+            gy + gh <= MAX_ATLAS_ROWS and dx <= MAX_SIDE and dy <= MAX_SIDE and premultiplied(col))
+
+
+def glyph_fits(args, ilen):
+    """Whether a glyph command's coverages lie inside a sources buffer of ilen words."""
+    off, stride, gx, gy, gw, gh = args[:6]
+    return off + (gy + gh - 1) * stride + (gx + gw - 1) // 4 < ilen
 
 
 def check(words, ilen=0):
@@ -91,6 +111,10 @@ def check(words, ilen=0):
         if op == IMAGE and not image_ok(args):
             raise Refused('image')
         if op == IMAGE and not image_fits(args, ilen):
+            raise Refused('sources')
+        if op == GLYPH and not glyph_ok(args):
+            raise Refused('glyph')
+        if op == GLYPH and not glyph_fits(args, ilen):
             raise Refused('sources')
         cmds.append((op,) + tuple(args))
         pc += SIZE[op]

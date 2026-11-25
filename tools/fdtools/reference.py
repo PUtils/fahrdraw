@@ -1,7 +1,7 @@
 """The specification, run: what image a checked command buffer draws, pixel by pixel. Written for reading, not speed, and independent
 of the kernel: it is what the kernel is tested against, and what the HOL specification `draw` will say."""
 
-from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, OVER, BILINEAR, SUB, check
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, OVER, BILINEAR, SUB, check
 
 
 def over(s, d):
@@ -74,6 +74,19 @@ def sample(src, c, px, py):
     return min(col[0], a) | (min(col[1], a) << 8) | (min(col[2], a) << 16) | (a << 24)
 
 
+def coverage(src, off, stride, x, y):
+    """The atlas's coverage at (x, y): byte x % 4 of word off + y * stride + x // 4."""
+    return (src[off + y * stride + x // 4] >> (8 * (x % 4))) & 255
+
+
+def glyph(src, c, px, py):
+    """A glyph command's colour at destination pixel (px, py): its colour, premultiplied, with every channel scaled by the coverage
+    of the atlas pixel copied there, rounded to nearest."""
+    off, stride, gx, gy, gw, gh, dx, dy, col = c
+    cov = coverage(src, off, stride, gx + px - dx, gy + py - dy)
+    return sum((((col >> (8 * i)) & 255) * cov + 127) // 255 << (8 * i) for i in range(4))
+
+
 def pixel(cmds, px, py, p, src=()):
     mode = 0
     for c in cmds:
@@ -90,6 +103,10 @@ def pixel(cmds, px, py, p, src=()):
                 dx0, dy0, dx1, dy1 = c[5:9]
                 hit = dx0 <= px < dx1 and dy0 <= py < dy1
                 col = sample(src, c[1:], px, py) if hit else 0
+            elif op == GLYPH:
+                gw, gh, dx, dy = c[5:9]
+                hit = dx <= px < dx + gw and dy <= py < dy + gh
+                col = glyph(src, c[1:], px, py) if hit else 0
             else:
                 col = c[7]
                 hit = covers(c[1:7], px, py)
