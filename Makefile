@@ -65,6 +65,7 @@ test: build/fdinterp build/fdcore_test build/libfahrdraw.dylib test-bindings
 	python3 tests/test_image.py
 	python3 tests/test_glyph.py
 	python3 tests/test_text.py
+	python3 tests/test_gradient.py
 
 clean:
 	rm -rf build

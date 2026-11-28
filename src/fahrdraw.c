@@ -116,6 +116,12 @@ int fd_glyph(fd_buf *b, uint32_t off, uint32_t stride, uint32_t gx, uint32_t gy,
     return emit(b, 6, a, 9);
 }
 
+int fd_paint(fd_buf *b, uint32_t kind, uint32_t off, uint32_t n, uint32_t a0, uint32_t b0, uint32_t c, uint32_t d, uint32_t toff,
+             uint32_t tn) {
+    uint32_t a[] = {kind, off, n, a0, b0, c, d, toff, tn};
+    return emit(b, 7, a, 9);
+}
+
 /* Text layout: the one part of the library that decides something in C. It is tested against tools/fdtools/text.py, not proved;
    every glyph command it writes still goes through the proved emit. */
 static uint32_t utf8_next(const unsigned char *s, size_t len, size_t *i) {

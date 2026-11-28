@@ -36,8 +36,9 @@ enum {
     FD_E_STATE = 10,       /* fd_init not called, called twice, or out of memory */
     FD_E_ARG = 11,         /* a null pointer or a size that cannot be, a tile size among them */
     FD_E_IMAGE = 12,       /* an image out of range: its size, stride, rects, filter or opacity */
-    FD_E_SOURCES = 13,     /* an image or glyph reaching past the end of the sources buffer fd_check was given */
-    FD_E_GLYPH = 14        /* a glyph out of range: its stride, rect or position */
+    FD_E_SOURCES = 13,     /* an image, glyph, gradient's stops or angle table reaching past the end of the sources fd_check was given */
+    FD_E_GLYPH = 14,       /* a glyph out of range: its stride, rect or position */
+    FD_E_PAINT = 15        /* a paint out of range: its kind, stops, points, radius, start angle or table, or a field it does not use not 0 */
 };
 
 #define FD_MAX_SIDE 2048     /* pixels a side */
@@ -47,6 +48,13 @@ enum {
 #define FD_OVER 1
 #define FD_NEAREST 0
 #define FD_BILINEAR 1
+#define FD_SOLID 0
+#define FD_LINEAR 1
+#define FD_RADIAL 2
+#define FD_CONIC 3
+#define FD_MAX_STOPS 256
+#define FD_TURN 65536        /* a gradient's positions and a conic's angles run 0..FD_TURN */
+#define FD_STOP_BOUND (FD_MAX_STOPS - 1)  /* the kernels' second dispatch bound */
 
 typedef struct fd_buf fd_buf;
 
@@ -78,6 +86,19 @@ int fd_image(fd_buf *b, uint32_t off, uint32_t iw, uint32_t ih, uint32_t stride,
    each pixel colour with every channel scaled by its coverage, painted in the current blend mode. */
 int fd_glyph(fd_buf *b, uint32_t off, uint32_t stride, uint32_t gx, uint32_t gy, uint32_t gw, uint32_t gh, uint32_t dx, uint32_t dy,
              uint32_t colour);
+
+/* The paint for the rectangles, triangles and glyphs after it, in place of their colours (a glyph's coverage scales the paint):
+   FD_SOLID, each its own colour again, every other argument 0; FD_LINEAR from (a, b) to (c, d), t the pixel centre's projection
+   on that line; FD_RADIAL about (a, b) of radius c, t the distance over the radius; FD_CONIC about (a, b) from the angle c (in
+   1/FD_TURN turns, clockwise from +x on screen), its angles from the table of tn + 1 words at toff in the sources (tn 64 or 256;
+   fd_angle_table gives the standard ones). Points are in 1/16 pixel, below FD_MAX_FIXED. The n stops (1 to FD_MAX_STOPS) are two
+   words each at off in the sources: a position 0..FD_TURN, in order, and a premultiplied colour; past the ends the end colours
+   carry on, between two stops the two are mixed in premultiplied colour. Fields a kind does not use are 0. */
+int fd_paint(fd_buf *b, uint32_t kind, uint32_t off, uint32_t n, uint32_t a, uint32_t bb, uint32_t c, uint32_t d, uint32_t toff,
+             uint32_t tn);
+/* The standard angle table of steps 64 or 256 (steps + 1 words, *n), to put in the sources for FD_CONIC; NULL for other steps. Both
+   cost the kernel the same per pixel; the larger is closer to the true angle. */
+const uint32_t *fd_angle_table(uint32_t steps, size_t *n);
 
 /* A font's glyph table, for fd_text. The atlas is made outside the library (tools/fahrdraw atlas); the library parses no fonts. */
 typedef struct {
@@ -113,14 +134,16 @@ int fd_words(const fd_buf *b, uint32_t *out, size_t cap, size_t *n);
 /* Whether n words are a command buffer the kernel may run, and if so its shape. */
 int fd_check(const uint32_t *words, size_t n, size_t sources, fd_info *info);
 
-/* The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, one bound, the command count. */
+/* The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, buffer 2 the sources; two bounds,
+   the command count and FD_STOP_BOUND. */
 const uint32_t *fd_kernel(size_t *n);
 
 /* The bins of a buffer for the tiled kernel, tiles tile x tile pixels (1 to FD_MAX_SIDE): how many words in *n and, if out is not
    null, up to cap of them copied there; the longest tile's list in *longest, if it is not null. */
 int fd_bins(const fd_buf *b, uint32_t tile, uint32_t *out, size_t cap, size_t *n, uint32_t *longest);
 
-/* The tiled kernel's words: buffer 0 the commands, buffer 1 the image, buffer 2 the bins, one bound, the longest list. It draws
+/* The tiled kernel's words: buffer 0 the commands, buffer 1 the image, buffer 2 the sources, buffer 3 the bins; two bounds, the
+   longest list and FD_STOP_BOUND. It draws
    what the raster kernel draws (hol/fdBinsScript.sml, tiled_draws), each pixel running only its tile's commands. */
 const uint32_t *fd_kernel_tiled(size_t *n);
 

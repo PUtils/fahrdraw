@@ -1,7 +1,9 @@
 """The specification, run: what image a checked command buffer draws, pixel by pixel. Written for reading, not speed, and independent
 of the kernel: it is what the kernel is tested against, and what the HOL specification `draw` will say."""
 
-from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, OVER, BILINEAR, SUB, check
+import math
+
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, OVER, BILINEAR, SUB, SOLID, LINEAR, RADIAL, TURN, check
 
 
 def over(s, d):
@@ -87,29 +89,97 @@ def glyph(src, c, px, py):
     return sum((((col >> (8 * i)) & 255) * cov + 127) // 255 << (8 * i) for i in range(4))
 
 
+# ---- Gradients ----
+
+def angle_table(n):
+    """The standard angle table of n steps (n + 1 words): entry i is a quadrant's angle, in 1/65536 turns, where the pseudo-angle
+    |dy| / (|dx| + |dy|) is i / n, rounded to nearest; so it runs 0 to TURN / 4. Any table may be given; these are the library's."""
+    return [int(math.floor(TURN / 4 * math.atan2(i, n - i) / (math.pi / 2) + 0.5)) for i in range(n + 1)]
+
+
+def isqrt(v):
+    """The integer square root: the largest r with r * r <= v."""
+    return math.isqrt(v)
+
+
+def clamp_pm(c):
+    """A colour with each channel above alpha read as alpha, so any word is a premultiplied colour."""
+    a = c >> 24
+    return sum(min((c >> (8 * i)) & 255, a) << (8 * i) for i in range(3)) | (a << 24)
+
+
+def lerp(c0, c1, w):
+    """Two colours mixed, the second weighted w / 256, each channel rounded to nearest."""
+    return sum(((((c0 >> (8 * i)) & 255) * (256 - w) + ((c1 >> (8 * i)) & 255) * w + 128) >> 8) << (8 * i) for i in range(4))
+
+
+def stops_colour(src, off, n, t):
+    """The colour at t (0..TURN) of the n stops at off: each a position (read as at most TURN) and a colour (read premultiplied).
+    Before the first stop its colour, past the last the last's; between two the two mixed in 256ths. Read in order, each stop past t
+    leaving the colour as it is, so stops in order give the usual gradient and any words give some colour."""
+    pos = lambda k: min(src[off + 2 * k], TURN)
+    col = lambda k: clamp_pm(src[off + 2 * k + 1])
+    c = col(0)
+    for k in range(n - 1):
+        a, b = pos(k), pos(k + 1)
+        if t >= b: c = col(k + 1)
+        elif t >= a: c = lerp(col(k), col(k + 1), ((t - a) << 8) // (b - a))
+    return c
+
+
+def grad_t(src, g, px, py):
+    """Where pixel (px, py)'s centre falls on gradient g, 0..TURN (a conic's below TURN)."""
+    kind, off, n, a, b, c, d, toff, tn = g
+    cx, cy = SUB * px + SUB // 2, SUB * py + SUB // 2
+    if kind == LINEAR:
+        ex, ey = c - a, d - b
+        num, den = (cx - a) * ex + (cy - b) * ey, ex * ex + ey * ey
+        return 0 if num <= 0 else TURN if num >= den else (num * TURN) // den
+    if kind == RADIAL:
+        r = isqrt((cx - a) ** 2 + (cy - b) ** 2)
+        return TURN if r >= c else (r * TURN) // c
+    dx, dy = cx - a, cy - b
+    ax, ay = abs(dx), abs(dy)
+    u = 0 if ax + ay == 0 else (ay * TURN) // (ax + ay)
+    tab = lambda i: src[toff + i] & 0xFFFF
+    j, f = (u * tn) >> 16, ((u * tn) >> 8) & 255
+    qa = tab(tn) if j == tn else tab(j) + (((tab(j + 1) - tab(j)) * f) >> 8)
+    th = qa if dx >= 0 and dy >= 0 else TURN // 2 - qa if dy >= 0 else TURN // 2 + qa if dx < 0 else TURN - qa
+    return (th - c) % TURN
+
+
+def paint_colour(src, g, px, py):
+    """Gradient g's colour at pixel (px, py)."""
+    return stops_colour(src, g[1], g[2], grad_t(src, g, px, py))
+
+
 def pixel(cmds, px, py, p, src=()):
-    mode = 0
+    mode, g = 0, None
     for c in cmds:
         op = c[0]
         if op == CLEAR:
             p = c[1]
         elif op == BLEND:
             mode = c[1]
+        elif op == PAINT:
+            g = None if c[1] == SOLID else c[1:]
         else:
+            fill = lambda col: col if g is None else paint_colour(src, g, px, py)
             if op == RECT:
                 x0, y0, x1, y1, col = c[1:]
                 hit = x0 <= px < x1 and y0 <= py < y1
+                col = fill(col) if hit else 0
             elif op == IMAGE:
                 dx0, dy0, dx1, dy1 = c[5:9]
                 hit = dx0 <= px < dx1 and dy0 <= py < dy1
                 col = sample(src, c[1:], px, py) if hit else 0
             elif op == GLYPH:
-                gw, gh, dx, dy = c[5:9]
+                gw, gh, dx, dy, col = c[5:10]
                 hit = dx <= px < dx + gw and dy <= py < dy + gh
-                col = glyph(src, c[1:], px, py) if hit else 0
+                col = glyph(src, c[1:9] + (fill(col),), px, py) if hit else 0
             else:
-                col = c[7]
                 hit = covers(c[1:7], px, py)
+                col = fill(c[7]) if hit else 0
             if hit:
                 p = over(col, p) if mode == OVER else col
     return p

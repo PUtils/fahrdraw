@@ -50,6 +50,56 @@ fun cmd_ok(1 a, 1 op, 1 z, 1 ilen) {
     if (1 <+ (lds 1 (a + 8))) { return 7; }
     return 0;
   }
+  if (op == 7) {
+    var kd = lds 1 (a + 8);
+    var sn = lds 1 (a + 24);
+    var p1 = lds 1 (a + 32);
+    var p2 = lds 1 (a + 40);
+    var p3 = lds 1 (a + 48);
+    var p4 = lds 1 (a + 56);
+    var tof = lds 1 (a + 64);
+    var tn = lds 1 (a + 72);
+    if (kd == 0) {
+      if ((lds 1 (a + 16)) != 0) { return 15; }
+      if (sn != 0) { return 15; }
+      if (p1 != 0) { return 15; }
+      if (p2 != 0) { return 15; }
+      if (p3 != 0) { return 15; }
+      if (p4 != 0) { return 15; }
+      if (tof != 0) { return 15; }
+      if (tn != 0) { return 15; }
+      return 0;
+    }
+    if (3 <+ kd) { return 15; }
+    if (sn == 0) { return 15; }
+    if (256 <+ sn) { return 15; }
+    if (32767 <+ p1) { return 15; }
+    if (32767 <+ p2) { return 15; }
+    if (kd == 1) {
+      if (32767 <+ p3) { return 15; }
+      if (32767 <+ p4) { return 15; }
+      if (p1 == p3) { if (p2 == p4) { return 15; } }
+      if (tof != 0) { return 15; }
+      if (tn != 0) { return 15; }
+    }
+    if (kd == 2) {
+      if (p3 == 0) { return 15; }
+      if (32767 <+ p3) { return 15; }
+      if (p4 != 0) { return 15; }
+      if (tof != 0) { return 15; }
+      if (tn != 0) { return 15; }
+    }
+    if (kd == 3) {
+      if (65535 <+ p3) { return 15; }
+      if (p4 != 0) { return 15; }
+      if (tn != 64) { if (tn != 256) { return 15; } }
+    }
+    if (ilen <+ ((lds 1 (a + 16)) + (sn << 1))) { return 13; }
+    if (kd == 3) {
+      if (ilen <+ ((tof + tn) + 1)) { return 13; }
+    }
+    return 0;
+  }
   var c = lds 1 (a + ((z - 1) << 3));
   var al = c >> 24;
   if (al <+ (c & 255)) { return 4; }
@@ -100,6 +150,7 @@ fun csize(1 op) {
   if (op == 4) { return 2; }
   if (op == 5) { return 15; }
   if (op == 6) { return 10; }
+  if (op == 7) { return 10; }
   return 0;
 }
 

@@ -14,6 +14,11 @@ A command buffer is:  MAGIC, VERSION, count, width, height,  then count commands
                                       a glyph: the gw x gh coverage rect at gx, gy of the atlas at off in the sources buffer, four
                                       8-bit coverages a word, row y at off + y * stride, pixel x in byte x % 4 of word x // 4; drawn
                                       1:1 over the pixels dx <= x < dx + gw, dy <= y < dy + gh as colour scaled by the coverage
+    7 kind off n a b c d toff tn      the paint for the rectangles, triangles and glyphs after it, in place of their colours: kind 0
+                                      solid (each its own colour; every other field 0), 1 linear from (a, b) to (c, d), 2 radial
+                                      about (a, b) of radius c, 3 conic about (a, b) from the angle c (1/65536 turns, clockwise from
+                                      +x), its angles from the table of tn + 1 words at toff (tn 64 or 256); points in 1/16 pixel.
+                                      Its n stops are 2 words each at off in the sources: a position 0..65536 and a colour
 
 The width and height are in the header because a FahrGPU kernel cannot read a dispatch's bounds; the only bound is count, which drives
 the kernel's loop. The checker's limits keep every value the kernel computes inside 32 bits, so the kernel and the specification agree.
@@ -26,11 +31,14 @@ MAX_SIDE = 2048             # pixels; so every fixed-point coordinate is below 2
 SUB = 16                    # fixed-point steps per pixel
 MAX_FIXED = MAX_SIDE * SUB  # vertices are 0 <= v < MAX_FIXED
 
-CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH = 1, 2, 3, 4, 5, 6
-SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15, GLYPH: 10}
+CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT = 1, 2, 3, 4, 5, 6, 7
+SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15, GLYPH: 10, PAINT: 10}
 MAX_ATLAS_ROWS = 65536      # a glyph's rows lie in the atlas's first MAX_ATLAS_ROWS rows
 REPLACE, OVER = 0, 1
 NEAREST, BILINEAR = 0, 1
+SOLID, LINEAR, RADIAL, CONIC = 0, 1, 2, 3
+MAX_STOPS = 256
+TURN = 65536                # a conic's angles, and every gradient's t, run 0..TURN
 
 
 def rgba(r, g, b, a=255):
@@ -47,8 +55,8 @@ def premultiplied(c):
 def encode(width, height, cmds):
     """cmds: tuples ('clear', colour), ('rect', x0, y0, x1, y1, colour), ('tri', x0, y0, x1, y1, x2, y2, colour), ('blend', mode),
     ('image', off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity),
-    ('glyph', off, stride, gx, gy, gw, gh, dx, dy, colour)."""
-    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE, 'glyph': GLYPH}
+    ('glyph', off, stride, gx, gy, gw, gh, dx, dy, colour), ('paint', kind, off, n, a, b, c, d, toff, tn)."""
+    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE, 'glyph': GLYPH, 'paint': PAINT}
     words = [MAGIC, VERSION, len(cmds), width, height]
     for c in cmds:
         words += [ops[c[0]]] + list(c[1:])
@@ -87,6 +95,29 @@ def glyph_fits(args, ilen):
     return off + (gy + gh - 1) * stride + (gx + gw - 1) // 4 < ilen
 
 
+def paint_ok(args):
+    """Whether a paint command's fields are valid: solid with every other field 0; or 1 to MAX_STOPS stops and points inside the
+    fixed-point range, a linear gradient's two points apart, a radial one's radius above 0, a conic one's start below a turn and its
+    table 64 or 256 steps; the fields a kind does not use 0."""
+    kind, off, n, a, b, c, d, toff, tn = args
+    if kind == SOLID:
+        return all(v == 0 for v in args)
+    if kind not in (LINEAR, RADIAL, CONIC) or not (0 < n <= MAX_STOPS and a < MAX_FIXED and b < MAX_FIXED):
+        return False
+    if kind == LINEAR:
+        return c < MAX_FIXED and d < MAX_FIXED and (a, b) != (c, d) and toff == 0 and tn == 0
+    if kind == RADIAL:
+        return 0 < c < MAX_FIXED and d == 0 and toff == 0 and tn == 0
+    return c < TURN and d == 0 and tn in (64, 256)
+
+
+def paint_fits(args, ilen):
+    """Whether a paint command's stops, and a conic one's table, lie inside a sources buffer of ilen words."""
+    kind, off, n = args[:3]
+    toff, tn = args[7:9]
+    return kind == SOLID or (off + 2 * n <= ilen and (kind != CONIC or toff + tn + 1 <= ilen))
+
+
 def check(words, ilen=0):
     """The checker: the commands, if the buffer is one the kernel may run with a sources buffer of ilen words; otherwise Refused, with
     why."""
@@ -115,6 +146,10 @@ def check(words, ilen=0):
         if op == GLYPH and not glyph_ok(args):
             raise Refused('glyph')
         if op == GLYPH and not glyph_fits(args, ilen):
+            raise Refused('sources')
+        if op == PAINT and not paint_ok(args):
+            raise Refused('paint')
+        if op == PAINT and not paint_fits(args, ilen):
             raise Refused('sources')
         cmds.append((op,) + tuple(args))
         pc += SIZE[op]

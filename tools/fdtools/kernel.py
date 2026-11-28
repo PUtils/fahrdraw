@@ -8,7 +8,9 @@ Statements and expressions are tuples, as nanoFahr's interpreter tests write the
 ('Bin', op, e1, e2), ...
 """
 
-ADD, SUB, MUL, UDIV, UREM, AND, OR, SHL, SHR, EQ, NE, ULT, SLT, ULE, SLE = 0, 1, 2, 3, 5, 7, 8, 10, 11, 13, 14, 15, 16, 17, 18
+ADD, SUB, MUL, UDIV, UREM, AND, OR, SHL, SHR, SSHR, EQ, NE, ULT, SLT, ULE, SLE = 0, 1, 2, 3, 5, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18
+STOP_BOUND = 1      # the dispatch's second bound: MAX_STOPS - 1, the most stop pairs a gradient walks
+MAX_STOPS = 256
 BINOP = ['IAdd', 'ISub', 'IMul', 'UDiv', 'SDiv', 'URem', 'SRem', 'IAnd', 'IOr', 'IXor', 'IShl', 'UShr', 'SShr',
          'IEq', 'INe', 'ULt', 'SLt', 'ULe', 'SLe']
 
@@ -62,10 +64,69 @@ def raster(named=False):
     over.append(set_('p', R['q']))
     paint = iff(b(EQ, R['mode'], c(0)), set_('p', R['col']), seq(*over))
 
+    # ---- The paint: a gradient's colour at the pixel, for the rectangles, triangles and glyphs while one is set ----
+    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb w').split():
+        R.num(n)
+    def clamp(x):                              # each colour channel of register x above alpha read as alpha
+        return seq(set_('c3', b(SHR, R[x], c(24))),
+                   *[seq(set_('c%d' % i, chan(R[x], i)), iff(b(ULT, R['c3'], R['c%d' % i]), set_('c%d' % i, R['c3']))) for i in range(3)],
+                   set_(x, b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))))
+    divstep = seq(set_('rr', b(SHL, R['rr'], c(1))), set_('q', b(SHL, R['q'], c(1))),
+                  iff(b(ULE, R['den'], R['rr']), seq(set_('rr', b(SUB, R['rr'], R['den'])), set_('q', b(OR, R['q'], c(1))))))
+    sqstep = seq(set_('cand', b(OR, R['q'], R['bit'])),
+                 iff(b(ULE, b(MUL, R['cand'], R['cand']), R['d2']), set_('q', R['cand'])),
+                 set_('bit', b(SHR, R['bit'], c(1))))
+    linear = seq(set_('ex', b(SUB, R['gc'], R['ga'])), set_('ey', b(SUB, R['gd'], R['gb'])),
+                 set_('num', b(ADD, b(MUL, b(SUB, R['cx'], R['ga']), R['ex']), b(MUL, b(SUB, R['cy'], R['gb']), R['ey']))),
+                 set_('den', b(ADD, b(MUL, R['ex'], R['ex']), b(MUL, R['ey'], R['ey']))),
+                 iff(b(SLE, R['num'], c(0)), set_('gt', c(0)),
+                     iff(b(ULE, R['den'], R['num']), set_('gt', c(65536)),
+                         seq(set_('rr', R['num']), set_('q', c(0)), *[divstep] * 16, set_('gt', R['q'])))))
+    radial = seq(set_('ex', b(SUB, R['cx'], R['ga'])), set_('ey', b(SUB, R['cy'], R['gb'])),
+                 set_('d2', b(ADD, b(MUL, R['ex'], R['ex']), b(MUL, R['ey'], R['ey']))),
+                 set_('q', c(0)), set_('bit', c(1 << 15)), *[sqstep] * 16,
+                 iff(b(ULE, R['gc'], R['q']), set_('gt', c(65536)), set_('gt', b(UDIV, b(SHL, R['q'], c(16)), R['gc']))))
+    def absv(dst, src): return iff(b(SLE, c(0), R[src]), set_(dst, R[src]), set_(dst, b(SUB, c(0), R[src])))
+    conic = seq(set_('ex', b(SUB, R['cx'], R['ga'])), set_('ey', b(SUB, R['cy'], R['gb'])), absv('ax', 'ex'), absv('ay', 'ey'),
+                iff(b(EQ, b(ADD, R['ax'], R['ay']), c(0)), set_('gu', c(0)),
+                    set_('gu', b(UDIV, b(SHL, R['ay'], c(16)), b(ADD, R['ax'], R['ay'])))),
+                set_('gj', b(SHR, b(MUL, R['gu'], R['gtn']), c(16))), set_('gf', b(AND, b(SHR, b(MUL, R['gu'], R['gtn']), c(8)), c(255))),
+                load('tj', SRCS, b(ADD, R['gto'], R['gj'])), set_('tj', b(AND, R['tj'], c(0xFFFF))),
+                iff(b(EQ, R['gj'], R['gtn']), set_('qa', R['tj']),
+                    seq(load('tj1', SRCS, b(ADD, b(ADD, R['gto'], R['gj']), c(1))), set_('tj1', b(AND, R['tj1'], c(0xFFFF))),
+                        set_('qa', b(ADD, R['tj'], b(SSHR, b(MUL, b(SUB, R['tj1'], R['tj']), R['gf']), c(8)))))),
+                iff(b(SLE, c(0), R['ey']),
+                    iff(b(SLE, c(0), R['ex']), set_('th', R['qa']), set_('th', b(SUB, c(32768), R['qa']))),
+                    iff(b(SLT, R['ex'], c(0)), set_('th', b(ADD, c(32768), R['qa'])), set_('th', b(SUB, c(65536), R['qa'])))),
+                set_('gt', b(AND, b(SUB, R['th'], R['gc']), c(0xFFFF))))
+    def stop_at(dst, kk):                      # stop kk's position, read as at most 65536
+        return seq(load(dst, SRCS, b(ADD, R['goff'], b(MUL, c(2), kk))), iff(b(ULT, c(65536), R[dst]), set_(dst, c(65536))))
+    kk = R['k']
+    lerp = set_('col', b(OR, b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['w'])),
+                                                              b(MUL, chan(R['cb'], i), R['w'])), c(128)), c(8)), c(8 * i))
+                                     for i in range(2)]),
+                            b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['w'])),
+                                                          b(MUL, chan(R['cb'], i), R['w'])), c(128)), c(8)), c(8 * i))
+                                    for i in range(2, 4)])))
+    stopstep = iff(b(ULT, b(ADD, kk, c(1)), R['gn']), seq(
+        stop_at('sa', kk), stop_at('sb', b(ADD, kk, c(1))),
+        iff(b(ULE, R['sb'], R['gt']), seq(load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clamp('cb'),
+                                          set_('col', R['cb'])),
+            iff(b(ULE, R['sa'], R['gt']), seq(
+                set_('w', b(UDIV, b(SHL, b(SUB, R['gt'], R['sa']), c(8)), b(SUB, R['sb'], R['sa']))),
+                load('ca', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(1)))), clamp('ca'),
+                load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clamp('cb'),
+                lerp)))))
+    stops = seq(load('col', SRCS, b(ADD, R['goff'], c(1))), clamp('col'), ('Loop', R.num('k'), STOP_BOUND, stopstep))
+    grad = seq(iff(b(EQ, R['pk'], c(1)), linear, iff(b(EQ, R['pk'], c(2)), radial, conic)), stops)
+    fill = iff(b(NE, R['pk'], c(0)), grad)
+    paintcmd = seq(*[arg(n, i + 1) for i, n in enumerate(('pk goff gn ga gb gc gd gto gtn').split())],
+                   set_('pc', b(ADD, R['pc'], c(10))))
+
     # A rectangle: x0 <= px < x1 and y0 <= py < y1, as 0/1 values anded together.
     rect = seq(arg('x0', 1), arg('y0', 2), arg('x1', 3), arg('y1', 4), arg('col', 5),
                iff(b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], R['x1'])),
-                        b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], R['y1']))), paint),
+                        b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], R['y1']))), seq(fill, paint)),
                set_('pc', b(ADD, R['pc'], c(6))))
 
     # A triangle: wound so its area is positive, then inside each edge, a point on an edge inside only if the edge is top-left.
@@ -84,7 +145,7 @@ def raster(named=False):
                   iff(b(SLT, R['a'], c(0)), seq(set_('tmp', R['x1']), set_('x1', R['x2']), set_('x2', R['tmp']),
                                                  set_('tmp', R['y1']), set_('y1', R['y2']), set_('y2', R['tmp']))),
                   iff(b(AND, b(AND, inside('x0', 'y0', 'x1', 'y1'), inside('x1', 'y1', 'x2', 'y2')), inside('x2', 'y2', 'x0', 'y0')),
-                      paint))),
+                      seq(fill, paint)))),
               set_('pc', b(ADD, R['pc'], c(8))))
 
     # An image: inside its destination rect, the source sampled at the pixel's centre (nearest or bilinear, clamped to the source
@@ -131,7 +192,7 @@ def raster(named=False):
                 arg('x0', 7), arg('y0', 8), arg('col', 9),
                 iff(b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], b(ADD, R['x0'], R['sx1']))),
                          b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], b(ADD, R['y0'], R['sy1'])))), seq(
-                    set_('u', b(ADD, R['sx0'], b(SUB, R['px'], R['x0']))), set_('v', b(ADD, R['sy0'], b(SUB, R['py'], R['y0']))),
+                    fill, set_('u', b(ADD, R['sx0'], b(SUB, R['px'], R['x0']))), set_('v', b(ADD, R['sy0'], b(SUB, R['py'], R['y0']))),
                     load('t00', SRCS, b(ADD, R['off'], b(ADD, b(MUL, R['v'], R['stride']), b(UDIV, R['u'], c(4))))),
                     set_('fx', chan(b(SHR, R['t00'], b(MUL, c(8), b(UREM, R['u'], c(4)))), 0)),
                     tint)),
@@ -146,8 +207,11 @@ def raster(named=False):
                        iff(b(EQ, R['op'], c(3)), tri,
                            iff(b(EQ, R['op'], c(4)), blend,
                                iff(b(EQ, R['op'], c(5)), image,
-                                   iff(b(EQ, R['op'], c(6)), glyph)))))))
+                                   iff(b(EQ, R['op'], c(6)), glyph,
+                                       iff(b(EQ, R['op'], c(7)), paintcmd))))))))
 
+    parts.update(divstep=divstep, sqstep=sqstep, linear=linear, radial=radial, conic=conic, stopstep=stopstep, stops=stops,
+                 grad=grad, fill=fill, paintcmd=paintcmd)
     parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
                  shade=shade, image=image, tint=tint, glyph=glyph, step=step)
     body = seq(set_('t', ('GlobalId',)),
@@ -156,7 +220,7 @@ def raster(named=False):
                    set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
                    set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
                    load('p', IMAGE, R['t']),
-                   set_('mode', c(0)), set_('pc', c(5)),
+                   set_('mode', c(0)), set_('pk', c(0)), set_('pc', c(5)),
                    ('Loop', R.num('i'), 0, step),
                    ('Store', IMAGE, R['t'], R['p']))))
     if named: return body, parts, dict(R.n)
@@ -168,7 +232,7 @@ BINS = ('Buf', 3)
 
 def tiled(named=False):
     """The tiled kernel: one thread per pixel, as raster, but it runs only the commands its tile's list names (fdtools.bins), in a
-    loop bounded by the dispatch's one bound, the longest list. Buffer 0 the commands, 1 the image, 2 the sources, 3 the bins. Its step is raster's,
+    loop bounded by the dispatch's first bound, the longest list (its second is STOP_BOUND's, as raster's). Buffer 0 the commands, 1 the image, 2 the sources, 3 the bins. Its step is raster's,
     the same statement, so what is proved of one command holds of both."""
     _, parts, regs = raster(named=True)
     R = Regs()
@@ -181,7 +245,7 @@ def tiled(named=False):
                    set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
                    set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
                    load('p', IMAGE, R['t']),
-                   set_('mode', c(0)),
+                   set_('mode', c(0)), set_('pk', c(0)),
                    load('ts', BINS, c(0)), load('tw', BINS, c(1)),
                    set_('tile', b(ADD, b(MUL, b(UDIV, R['py'], R['ts']), R['tw']), b(UDIV, R['px'], R['ts']))),
                    load('lo', BINS, b(ADD, R['tile'], c(4))), load('hi', BINS, b(ADD, R['tile'], c(5))),
@@ -253,7 +317,8 @@ def hol_s(s, ind=0, names=()):
     raise ValueError(k)
 
 
-ORDER = ['over', 'paint', 'clear', 'blend', 'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'step']
+ORDER = ['over', 'paint', 'divstep', 'sqstep', 'linear', 'radial', 'conic', 'stopstep', 'stops', 'grad', 'fill', 'paintcmd', 'clear', 'blend',
+         'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'step']
 
 
 def hol_theory():

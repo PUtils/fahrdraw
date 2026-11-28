@@ -110,6 +110,17 @@ def main():
                 rows = ['    ' + ' '.join('%du,' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
                 out += ['static const uint32_t %s_words[%d] = {' % (name, len(ws))] + rows + ['};', '',
                         'const uint32_t *%s(size_t *n) {' % fn, '    if (n != NULL) *n = %d;' % len(ws), '    return %s_words;' % name, '}', '']
+            from fdtools import reference
+            for n in (64, 256):
+                ws = reference.angle_table(n)
+                rows = ['    ' + ' '.join('%du,' % w for w in ws[i:i + 16]) for i in range(0, len(ws), 16)]
+                out += ['static const uint32_t angles%d[%d] = {' % (n, len(ws))] + rows + ['};', '']
+            out += ['/* The standard angle tables for conic gradients: entry i a quadrant\'s angle, in 1/65536 turns, where |dy| / (|dx| + |dy|)',
+                    '   is i / steps, rounded to nearest (tools/fdtools/reference.py, angle_table). */',
+                    'const uint32_t *fd_angle_table(uint32_t steps, size_t *n) {',
+                    '    if (steps != 64 && steps != 256) return NULL;',
+                    '    if (n != NULL) *n = steps + 1;',
+                    '    return steps == 64 ? angles64 : angles256;', '}', '']
             open(a.c, 'w').write('\n'.join(out))
         if a.hol_words:
             def hol_list(ws):

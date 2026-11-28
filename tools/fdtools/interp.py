@@ -19,7 +19,7 @@ GS = 64
 
 def layout(words, img, body=None, extra=None, bound=None, src=None):
     """One harness line for a dispatch of the raster kernel: the command buffer, the image, the sources (one word if none), then any
-    extra buffers; the one bound the command count unless given."""
+    extra buffers; the first bound the command count unless given, the second the most stop pairs a gradient walks."""
     body = body or kernel.raster()
     src = list(src) if src else [0]
     w, h, cmds = check(words, len(src))
@@ -29,7 +29,7 @@ def layout(words, img, body=None, extra=None, bound=None, src=None):
     ng = (w * h + GS - 1) // GS
     cap = 8 + scells(body)
     asz = GS * nr + GS * sdepth(body) * 5 + GS
-    cells, where = cells_of(kw, cap, asz, bufs, list(range(len(bufs))), [len(cmds) if bound is None else bound], ng, GS)
+    cells, where = cells_of(kw, cap, asz, bufs, list(range(len(bufs))), [len(cmds) if bound is None else bound, kernel.MAX_STOPS - 1], ng, GS)
     return line_of(cells), where
 
 

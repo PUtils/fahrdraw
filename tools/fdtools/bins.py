@@ -13,13 +13,13 @@ The bins buffer, 32-bit words:
   off[0] ... off[tw*th]   where each tile's list starts, as an index into this buffer; tile t's list is words off[t] to off[t+1]
   the lists               each entry the word offset in the command buffer of a command that can touch the tile, in command order
 """
-from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, SIZE, MAX_SIDE, check
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, SIZE, MAX_SIDE, check
 
 HEAD = 4
 
 
 def touches(T, tx, ty, op, args):
-    if op in (CLEAR, BLEND): return True
+    if op in (CLEAR, BLEND, PAINT): return True
     lo_x, hi_x, lo_y, hi_y = tx * T, (tx + 1) * T, ty * T, (ty + 1) * T      # the tile's pixels: lo <= x < hi
     if op in (RECT, IMAGE):
         x0, y0, x1, y1 = args[:4] if op == RECT else args[4:8]
