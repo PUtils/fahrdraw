@@ -9,7 +9,7 @@ Libs
 
 (* ---- The helpers: a command's size, and whether its words are valid ---- *)
 
-val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else 0`;
+val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else if v = 6w then 10 else 0`;
 val csize_correct = prove(``FLOOKUP s.locals «op» = SOME (ValWord v) ==>
    evaluate (csize_body, s) = (SOME (Return (ValWord (n2w (csz v)))), s with locals := FEMPTY)``,
   strip_tac >> simp[csize_body_def] >> rpt (CHANGED_TAC (fs (flag :: run_ss)) ORELSE IF_CASES_TAC) >> fs[csz_def, panSemTheory.state_component_equality]);
@@ -26,6 +26,11 @@ val cvalid_def = Define `
                (w2n (EL 7 args)) (w2n (EL 8 args)) (w2n (EL 9 args)) (w2n (EL 10 args)) (w2n (EL 11 args)) (w2n (EL 12 args))
                (w2n (EL 13 args)) /\
       w2n (EL 0 args) + ((w2n (EL 2 args) - 1) * w2n (EL 3 args) + w2n (EL 1 args)) <= ilen
+    else if oc = 6w then
+      premul (EL 8 args) /\
+      glyph_ok (w2n (EL 1 args)) (w2n (EL 2 args)) (w2n (EL 3 args)) (w2n (EL 4 args)) (w2n (EL 5 args)) (w2n (EL 6 args))
+               (w2n (EL 7 args)) /\
+      w2n (EL 0 args) + ((w2n (EL 3 args) + w2n (EL 5 args) - 1) * w2n (EL 1 args) + (w2n (EL 2 args) + w2n (EL 4 args) - 1) DIV 4) < ilen
     else F`;
 val pss = run_ss @ [panSemTheory.eval_def, mem_load_def, flag];
 val w2w_lemmas = map blastLib.BBLAST_PROVE [
@@ -43,9 +48,12 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 3w) = (x = 3w)``,
   ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``,
   ``((w2w (x:word32) : word64) = 5w) = (x = 5w)``,
+  ``((w2w (x:word32) : word64) = 6w) = (x = 6w)``,
+  ``((8192w : word64) <+ w2w (x:word32)) = (8192w <+ x)``,
+  ``((65536w : word64) <+ w2w (x:word32)) = (65536w <+ x)``,
   ``((255w : word64) <+ w2w (x:word32)) = (255w <+ x)``,
   ``((w2w (x:word32) : word64) <=+ w2w y) = (x <=+ y)``];
-val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w``,
+val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w \/ oc = 6w``,
   rw[csz_def] >> fs w2w_lemmas);
 val lsr_n2w = prove(``(x:word32) >>> k = n2w (w2n x DIV 2 ** k)``,
   ONCE_REWRITE_TAC [GSYM wordsTheory.w2n_11] >> REWRITE_TAC [wordsTheory.w2n_lsr, wordsTheory.w2n_n2w] >>
@@ -79,6 +87,64 @@ val img_end2 = prove(``(x:word32) <> 0w /\ ~(2048w <+ x) /\ ~(2048w <+ y) /\ ile
   `w2w o' + w2w z + w2w y * (w2w x - 1w) = (w2w o' + ((w2w x - 1w) * w2w y + w2w z) : word64)` by
      (simp[WORD_MULT_COMM] >> metis_tac[WORD_ADD_COMM, WORD_ADD_ASSOC]) >> pop_assum SUBST1_TAC >> rewrite_tac[]);
 val w2w0 = blastLib.BBLAST_PROVE ``((w2w (x:word32) : word64) = 0w) = (x = 0w)``;
+(* The glyph's fields as numbers: its widths, rows and the end of its coverages in the sources. *)
+local open wordsTheory arithmeticTheory in
+val w2n32 = prove(``w2n (x:word32) < 4294967296``, mp_tac (INST_TYPE [alpha |-> ``:32``] w2n_lt) >> simp[]);
+val g_wide = prove(``((w2w (s:word32) << (2:num)) : word64) <+ w2w (x:word32) + w2w y <=> 4 * w2n s < w2n x + w2n (y:word32)``,
+  assume_tac (Q.INST [`x` |-> `s`] w2n32) >> assume_tac w2n32 >> assume_tac (Q.INST [`x` |-> `y`] w2n32) >>
+  simp[w2w_def, WORD_MUL_LSL, word_mul_n2w, word_add_n2w, word_lo_n2w]);
+val g_rows = prove(``(0x10000w : word64) <+ w2w (x:word32) + w2w y <=> 65536 < w2n x + w2n (y:word32)``,
+  assume_tac w2n32 >> assume_tac (Q.INST [`x` |-> `y`] w2n32) >> simp[w2w_def, word_add_n2w, word_lo_n2w]);
+val asr_lsr = blastLib.BBLAST_PROVE ``(w:word64) <+ 0x8000000000000000w ==> w >> 2 = w >>> 2``;
+val asr2 = prove(``a < 9223372036854775808 ==> (n2w a : word64) >> (2:num) = n2w (a DIV 4)``,
+  strip_tac >> `(n2w a : word64) <+ 0x8000000000000000w` by simp[word_lo_n2w] >> drule asr_lsr >> disch_then SUBST1_TAC >>
+  rewrite_tac[GSYM w2n_11, w2n_lsr] >> simp[] >> simp[DIV_LT_X]);
+val bnd2048 = prove(``!a:num. a <= 2048 ==> a * 65536 <= 134217728``, decide_tac);
+val arith_fits = prove(``!o' p d. (o':num) < 4294967296 /\ (p:num) <= 134217728 /\ (d:num) < 9223372036854775808 ==> o' + (p + d) < 18446744073709551616``, decide_tac);
+val divb = prove(``!a b. (a:num) < 4294967296 /\ (b:num) < 4294967296 ==> (a + b - 1) DIV 4 < 9223372036854775808``,
+  rpt strip_tac >> `(a + b - 1) DIV 4 <= a + b - 1` by simp[DIV_LESS_EQ] >> decide_tac);
+val g_fits = prove(``0 < w2n (w:word32) /\ 0 < w2n (h:word32) /\ w2n y + w2n h <= 65536 /\ w2n (s:word32) <= 2048 /\ ilen < 18446744073709551616 ==>
+   ((w2w (o':word32) + (w2w x + w2w w + -1w) >> (2:num) + w2w s * (w2w (y:word32) + w2w h + -1w) : word64) <+ n2w ilen <=>
+    w2n o' + ((w2n y + w2n h - 1) * w2n s + (w2n (x:word32) + w2n w - 1) DIV 4) < ilen)``,
+  strip_tac >> map_every (fn v => assume_tac (Q.INST [`x` |-> v] w2n32)) [`o'`, `x`, `w`, `y`, `h`, `s`] >>
+  `!a. 0 < a ==> (n2w a + -1w : word64) = n2w (a - 1)` by (rpt strip_tac >> `n2w a + -1w = (n2w a - 1w : word64)` by rewrite_tac[word_sub_def] >> pop_assum SUBST1_TAC >> simp[n2w_sub]) >>
+  simp[w2w_def, word_add_n2w] >>
+  `w2n x + w2n w - 1 < 9223372036854775808` by fs[] >> simp[asr2] >>
+  qpat_x_assum `!a. _` kall_tac >>
+  `w2n s * (w2n h + w2n y - 1) <= 134217728` by
+     (irule LESS_EQ_TRANS >> qexists_tac `w2n s * 65536` >> conj_tac >- fs[LE_MULT_LCANCEL] >> irule bnd2048 >> first_assum ACCEPT_TAC) >>
+  `(w2n w + w2n x - 1) DIV 4 < 9223372036854775808` by (irule divb >> conj_tac >> first_assum ACCEPT_TAC) >>
+  `w2n o' + (w2n s * (w2n h + w2n y - 1) + (w2n w + w2n x - 1) DIV 4) < 18446744073709551616` by
+     (irule arith_fits >> rpt conj_tac >> first_assum ACCEPT_TAC) >>
+  simp[word_mul_n2w, word_add_n2w, word_lo_n2w]);
+val ne0 = prove(``(x:word32) <> 0w <=> 0 < w2n x``, Cases_on `x` >> fs[wordsTheory.dimword_32] >> decide_tac);
+
+val l_add = prove(``w2n ((w2w (x:word32) + w2w (y:word32)) : word64) = w2n x + w2n y``,
+  assume_tac w2n32 >> assume_tac (Q.INST [`x` |-> `y`] w2n32) >> fs[w2w_def, word_add_n2w]);
+val l_shl = prove(``w2n ((w2w (s:word32) << (2:num)) : word64) = 4 * w2n s``,
+  assume_tac (Q.INST [`x` |-> `s`] w2n32) >> fs[w2w_def, WORD_MUL_LSL, word_mul_n2w]);
+val l_fits = prove(``0 < w2n (w:word32) /\ 0 < w2n (h:word32) /\ w2n y + w2n h <= 65536 /\ w2n (s:word32) <= 2048 ==>
+   w2n ((w2w (o':word32) + (w2w x + w2w w + -1w) >> (2:num) + w2w s * (w2w (y:word32) + w2w h + -1w)) : word64) =
+    w2n o' + ((w2n y + w2n h - 1) * w2n s + (w2n (x:word32) + w2n w - 1) DIV 4)``,
+  strip_tac >> map_every (fn v => assume_tac (Q.INST [`x` |-> v] w2n32)) [`o'`, `x`, `w`, `y`, `h`, `s`] >>
+  `!a. 0 < a ==> (n2w a + -1w : word64) = n2w (a - 1)` by (rpt strip_tac >> `n2w a + -1w = (n2w a - 1w : word64)` by rewrite_tac[word_sub_def] >> pop_assum SUBST1_TAC >> simp[n2w_sub]) >>
+  simp[w2w_def, word_add_n2w] >>
+  `w2n x + w2n w - 1 < 9223372036854775808` by fs[] >> simp[asr2] >>
+  qpat_x_assum `!a. _` kall_tac >>
+  `w2n s * (w2n h + w2n y - 1) <= 134217728` by
+     (irule LESS_EQ_TRANS >> qexists_tac `w2n s * 65536` >> conj_tac >- fs[LE_MULT_LCANCEL] >> irule bnd2048 >> first_assum ACCEPT_TAC) >>
+  `(w2n w + w2n x - 1) DIV 4 < 9223372036854775808` by (irule divb >> conj_tac >> first_assum ACCEPT_TAC) >>
+  `w2n o' + (w2n s * (w2n h + w2n y - 1) + (w2n w + w2n x - 1) DIV 4) < 18446744073709551616` by
+     (irule arith_fits >> rpt conj_tac >> first_assum ACCEPT_TAC) >>
+  fs[word_mul_n2w, word_add_n2w]);
+val glyph_tac = fs [WORD_NOT_LOWER, WORD_LO, WORD_LS, g_wide, g_rows, ne0, w2n_w2w] >>
+   TRY (qpat_x_assum `_ <+ n2w ilen` mp_tac >> DEP_REWRITE_TAC [g_fits] >> simp[] >> strip_tac) >>
+   TRY (qpat_x_assum `~(_ <+ n2w ilen)` mp_tac >> DEP_REWRITE_TAC [g_fits] >> simp[] >> strip_tac) >>
+   fs[cvalid_def, glyph_ok_def, max_side_def, max_rows_def, premul_w, WORD_NOT_LOWER, WORD_NOT_LOWER_EQUAL, WORD_LO, WORD_LS] >> TRY decide_tac >>
+   fs[l_add, l_shl] >>
+   TRY (qpat_x_assum `_ <= w2n _` mp_tac) >> TRY (qpat_x_assum `w2n _ < _` mp_tac) >>
+   DEP_REWRITE_TAC [l_fits, LESS_MOD] >> rpt conj_tac >> fs[] >> TRY decide_tac;
+end;
 val cmd_ok_correct = prove(``s.locals = FEMPTY |+ («a», ValWord a) |+ («op», ValWord (w2w oc)) |+ («z», ValWord (n2w (csz (w2w oc)))) |+ («ilen», ValWord (n2w ilen)) /\
    0 < csz (w2w oc) /\ ilen < 18446744073709551616 /\
    (!j. j < csz (w2w oc) ==> a + n2w (8 * j) IN s.memaddrs /\ s.memory (a + n2w (8 * j)) = Word (w2w (EL j (oc :: args)))) ==>
@@ -86,7 +152,8 @@ val cmd_ok_correct = prove(``s.locals = FEMPTY |+ («a», ValWord a) |+ («op»,
   (strip_tac >> drule csz_pos >> strip_tac >> rpt BasicProvers.VAR_EQ_TAC >> fs[csz_def] >>
   map_every (fn j => TRY (qpat_assum `!j. j < _ ==> _` (qspec_then [QUOTE (Int.toString j)] (assume_tac o SIMP_RULE (srw_ss()) [])))) (List.tabulate (15, I)) >>
   simp[cmd_ok_body_def] >> rpt (CHANGED_TAC (fs (pss @ w2w_lemmas @ [FLOOKUP_UPDATE, img_end, img_end2, w2w0])) ORELSE IF_CASES_TAC) >>
-  fs[cvalid_def, image_ok_def, max_side_def, premul_w, panSemTheory.state_component_equality, wordsTheory.WORD_NOT_LOWER, wordsTheory.WORD_NOT_LOWER_EQUAL, wordsTheory.WORD_LO, wordsTheory.WORD_LS, wordsTheory.w2n_w2w] >> TRY decide_tac));
+  ((fs[cvalid_def, image_ok_def, max_side_def, premul_w, panSemTheory.state_component_equality, wordsTheory.WORD_NOT_LOWER, wordsTheory.WORD_NOT_LOWER_EQUAL, wordsTheory.WORD_LO, wordsTheory.WORD_LS, wordsTheory.w2n_w2w] >> TRY decide_tac >> NO_TAC) ORELSE
+  glyph_tac)));
 
 
 (* ---- Calls ---- *)
@@ -208,9 +275,9 @@ val omap_cons = prove(``(?cs. OPTION_MAP (CONS c) X = SOME cs /\ srcs_ok l cs) <
 val dpre_dcmds = prove(``!m ws. (?cs. dcmds m ws = SOME cs /\ srcs_ok ilen cs) <=> dpre ilen m ws = SOME []``,
   Induct >- (Cases >> simp[dcmds_def, dpre_def, srcs_ok_def]) >> Cases >- simp[dcmds_def, dpre_def] >>
   rename1 `oc :: ws` >> simp[dcmds_def, dpre_def] >>
-  Cases_on `oc = 1w` >> Cases_on `oc = 2w` >> Cases_on `oc = 3w` >> Cases_on `oc = 4w` >> Cases_on `oc = 5w` >>
+  Cases_on `oc = 1w` >> Cases_on `oc = 2w` >> Cases_on `oc = 3w` >> Cases_on `oc = 4w` >> Cases_on `oc = 5w` >> Cases_on `oc = 6w` >>
   fs[csz_def, cvalid_def] >> fs w2w_lemmas >>
-  BasicProvers.EVERY_CASE_TAC >> fs[omap_cons] >> fs[srcs_ok_def, image_ok_def, max_side_def, max_fixed_def] >> rw[EQ_IMP_THM] >> fs[]);
+  BasicProvers.EVERY_CASE_TAC >> fs[omap_cons] >> fs[srcs_ok_def, image_ok_def, glyph_ok_def, max_side_def, max_rows_def, max_fixed_def] >> rw[EQ_IMP_THM] >> fs[]);
 val dcmds_len = prove(``!n ws cs. dcmds n ws = SOME cs ==> LENGTH cs = n``,
   Induct >> rw[dcmds_def] >> BasicProvers.EVERY_CASE_TAC >> fs[] >> rw[] >> res_tac >> simp[]);
 val decode_alt = prove(``decode wl =
@@ -275,7 +342,7 @@ val begin_correct = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\
   rpt (CHANGED_TAC (fs (pss2 @ [mem_store_def, mem_stores_def, flatten_def, lo_n2w, ls_n2w, word_lo_n2w])) ORELSE IF_CASES_TAC) >>
   fs[panSemTheory.state_component_equality] >> rfs[] >> fs[]);
 
-val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15)``,
+val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15) \/ (oc = 6w /\ csz (w2w oc) = 10)``,
   rw[csz_def] >> fs w2w_lemmas);
 
 val w2w_inc = prove(``w2n (x:word32) + 1 < 2 ** 32 ==> (w2w x : word64) + 1w = w2w (x + 1w)``,
@@ -313,6 +380,13 @@ val dc1_def = Define `
                        (w2n sx0) (w2n sy0) (w2n sx1) (w2n sy1) (w2n f) (w2n opa), ws)
              else NONE
          | _ => NONE)
+      else if op = 6w then
+        (case ws of
+           off :: st :: gx :: gy :: gw :: gh :: dx :: dy :: c :: ws =>
+             if premul c /\ glyph_ok (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) then
+               SOME (Glyph (w2n off) (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) c, ws)
+             else NONE
+         | _ => NONE)
       else NONE`;
 val dcmds_dc1 = prove(``dcmds (SUC n) ws = case dc1 ws of NONE => NONE | SOME (c, rest) => OPTION_MAP (CONS c) (dcmds n rest)``,
   simp[dcmds_def, dc1_def] >> BasicProvers.EVERY_CASE_TAC >> fs[]);
@@ -326,7 +400,7 @@ val dcmds_app = prove(``!n ws cs m vs ds. dcmds n ws = SOME cs /\ dcmds m vs = S
 val dcmds1 = REWRITE_RULE [GSYM arithmeticTheory.ONE] (Q.SPEC `0` (CONJUNCT2 dcmds_def));
 val dcmds_one = prove(``0 < csz (w2w oc) /\ LENGTH args = 14 /\ cvalid ilen oc args ==> ?c. dcmds (SUC 0) (TAKE (csz (w2w oc)) (oc :: args)) = SOME [c]``,
   strip_tac >> `csz (w2w oc) <> 0` by decide_tac >> drule csz_cases >> strip_tac >> fs[LENGTH_EQ_NUM_compute] >> rw[] >>
-  fs[cvalid_def, dcmds1, dcmds_def, max_side_def, max_fixed_def, image_ok_def]);
+  fs[cvalid_def, dcmds1, dcmds_def, max_side_def, max_fixed_def, image_ok_def, glyph_ok_def, max_rows_def]);
 val emit_decode = prove(``decode wl = SOME (w, h, cs) /\ 0 < csz (w2w oc) /\ LENGTH args = 14 /\ cvalid ilen oc args /\ w2n (EL 2 wl) + 1 < 2 ** 32 ==>
    ?c. decode (LUPDATE (EL 2 wl + 1w) 2 wl ++ TAKE (csz (w2w oc)) (oc :: args)) = SOME (w, h, cs ++ [c])``,
   strip_tac >> drule_all dcmds_one >> strip_tac >> qexists_tac `c` >>
