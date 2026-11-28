@@ -120,7 +120,9 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 4. Tiles; images and sampling; text. **Tiles done:** the tiled kernel proved equal to the raster kernel (`tiled_correct`,
    `tiled_draws`), and the Pancake binner proved to write the specified bins (`bins_correct`). **Images done:** the image command, nearest or
    bilinear from a sources buffer, with an opacity, in the specification, both kernels, the checker and the encoder, all proved
-   (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with the sources) and tested.
+   (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with the sources) and tested. **Text done:** the
+   glyph command, 8-bit coverages four to a word drawn 1:1 in a colour, in the specification, both kernels, the checker, the encoder
+   and the binner, all proved, and tested; the library's layout (`fd_text`) and the atlas tool are tested against a reference.
 
 ## Open
 

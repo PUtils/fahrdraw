@@ -31,7 +31,7 @@ cd hol && $HOLDIR/bin/Holmake    # the proofs; HOL4 and CakeML (HOLDIR, CAKEMLDI
 | [`kernel/raster.fgk`](kernel/raster.fgk) | The kernel's words, as nanoFahr's loader reads them |
 | [`hol/fdWordsScript.sml`](hol/fdWordsScript.sml) | The shipped words, proved to decode to the kernel the proofs are about |
 | [`hol/fdKernelScript.sml`](hol/fdKernelScript.sml) | The kernel as a statement of FahrGPU's definition, for the proofs; it builds against nanoFahr's `gpuMachine` |
-| [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `spin`, a page that draws a logo and a photo cube or pyramid turning, live on the interpreter, with its frame rate; `kernel` |
+| [`tools/fahrdraw`](tools/fahrdraw) | `render` a command buffer to a PPM image on the interpreter; `demo`; `spin`, a page that draws a logo and a photo cube or pyramid turning, live on the interpreter, with its frame rate; `atlas`, a font rasterised into a glyph atlas and its table; `kernel` |
 
 ## The library
 
@@ -46,6 +46,8 @@ fd_blend(b, FD_OVER);
 fd_tri(b, 16 * 10, 16 * 180, 16 * 160, 16 * 20, 16 * 310, 16 * 180, fd_rgba(63, 63, 209, 230));
 fd_image(b, 0, 32, 32, 32, 200, 20, 264, 84,      /* a 32 x 32 image at word 0 of the sources, */
          0, 0, 32, 32, FD_BILINEAR, 255);          /* drawn twice its size */
+fd_text(b, &font, "Hello", 5, 16, 40,              /* a string from a glyph atlas in the sources, */
+        fd_rgba(255, 255, 255, 255), &px, &py);    /* its baseline at y 40; the pen ends at px, py */
 size_t n; fd_words(b, words, cap, &n);              /* the command buffer, for FahrGPU's buffer 0 */
 fd_check(words, n, sources_len, &info);            /* the sources, buffer 2, must hold every image */
 size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words, for FahrGPU's loader */
@@ -54,7 +56,7 @@ size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words
 | Piece | What it is |
 |---|---|
 | [`core/fd.pnk`](core/fd.pnk) | The checker and the encoder, in Pancake, with their C entry points; CakeML compiles them |
-| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
+| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
 | [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
 | [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
 | [`include/fahrdraw.hpp`](include/fahrdraw.hpp) | The C++ binding, header-only |
@@ -144,12 +146,17 @@ it says nothing about an `export fun` called from C after `main` has returned, w
   is exercised), images at offsets with strides wider than their rows, source rects stretched up and down over destination rects
   that run off the image, both filters, every opacity and both blend modes through the kernel on FahrGPU's interpreter, mixed with
   the other commands: 300 scenes, every pixel the reference's. The checker refuses bad image fields and images past the sources.
+- **Text:** [`tests/test_glyph.py`](tests/test_glyph.py) runs random atlases, glyph rects at every byte of a word, placed partly off
+  the image, in random colours under both blend modes and mixed with the other commands, through both kernels: 300 scenes, every
+  pixel the reference's; the checker refuses bad glyph fields and glyphs past the sources. [`tests/test_text.py`](tests/test_text.py)
+  lays 2000 random strings out with `fd_text` (broken UTF-8, missing glyphs, kerning, newlines, pens off the image, buffers that
+  run out part way) and compares every answer, pen and word with the reference layout.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,
   and coordinates out of range.
 
 ## What it is
 
-A program builds a list of draw commands (clear, rectangles, triangles, images, blending) in a language-neutral command buffer.
+A program builds a list of draw commands (clear, rectangles, triangles, images, glyphs, blending) in a language-neutral command buffer.
 fahrdraw's kernels, run as one FahrGPU dispatch, turn the commands into pixels in a display buffer, and the program presents it:
 
 ```
