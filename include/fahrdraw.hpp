@@ -31,6 +31,8 @@ constexpr int abi_version = 2;    // the ABI this header was written against
 constexpr uint32_t replace = FD_REPLACE, over = FD_OVER;
 constexpr uint32_t nearest = FD_NEAREST, bilinear = FD_BILINEAR;
 constexpr uint32_t max_side = FD_MAX_SIDE, sub = FD_SUB, max_fixed = FD_MAX_FIXED;
+constexpr uint32_t solid = FD_SOLID, linear = FD_LINEAR, radial = FD_RADIAL, conic = FD_CONIC;
+constexpr uint32_t max_stops = FD_MAX_STOPS, turn = FD_TURN, stop_bound = FD_STOP_BOUND;
 
 inline const char *reason(int code) {
     switch (code) {
@@ -46,8 +48,9 @@ inline const char *reason(int code) {
     case FD_E_STATE: return "library state";
     case FD_E_ARG: return "argument";
     case FD_E_IMAGE: return "image out of range";
-    case FD_E_SOURCES: return "image or glyph past the sources";
+    case FD_E_SOURCES: return "image, glyph, stops or angle table past the sources";
     case FD_E_GLYPH: return "glyph out of range";
+    case FD_E_PAINT: return "paint out of range";
     default: return "error";
     }
 }
@@ -124,6 +127,12 @@ public:
                uint32_t colour) {
         ok(fd_glyph(b_, off, stride, gx, gy, gw, gh, dx, dy, colour));
     }
+    // The paint for the rectangles, triangles and glyphs after it: solid, or a linear, radial or conic gradient of n stops at word
+    // off of the sources buffer. fahrdraw.h's fd_paint says what a, b, c, d, toff and tn are for each kind.
+    void paint(uint32_t kind, uint32_t off = 0, uint32_t n = 0, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0, uint32_t d = 0,
+               uint32_t toff = 0, uint32_t tn = 0) {
+        ok(fd_paint(b_, kind, off, n, a, b, c, d, toff, tn));
+    }
     // UTF-8 laid out in a font from the pen at (x, y) on the baseline, one glyph command a visible glyph; where the pen ends.
     pen text(const font &f, std::string_view utf8, int32_t x, int32_t y, uint32_t colour) {
         fd_font t = f.table();
@@ -160,14 +169,22 @@ inline info check(const std::vector<uint32_t> &words, size_t sources = 0) {
     return {i.width, i.height, i.commands};
 }
 
-// The raster kernel's words, for FahrGPU's loader.
+// The standard angle table of steps 64 or 256 (steps + 1 words), to put in the sources for a conic paint; empty for other steps.
+inline std::vector<uint32_t> angle_table(uint32_t steps) {
+    size_t n = 0;
+    const uint32_t *p = fd_angle_table(steps, &n);
+    return p ? std::vector<uint32_t>(p, p + n) : std::vector<uint32_t>();
+}
+
+// The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, buffer 2 the sources; two bounds,
+// the command count and stop_bound.
 inline std::vector<uint32_t> kernel() {
     size_t n = 0;
     const uint32_t *p = fd_kernel(&n);
     return std::vector<uint32_t>(p, p + n);
 }
 
-// The tiled kernel's words: buffer 2 the bins, the one bound the longest list.
+// The tiled kernel's words: buffer 2 the sources, buffer 3 the bins; two bounds, the longest list and stop_bound.
 inline std::vector<uint32_t> kernel_tiled() {
     size_t n = 0;
     const uint32_t *p = fd_kernel_tiled(&n);

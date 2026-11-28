@@ -1,6 +1,7 @@
 """The Python binding, end to end: random scenes written through it (and so through the library's encoder) give the reference
 encoder's words, the library's checker accepts them, and FahrGPU's interpreter, running the library's kernel words on them, draws the
-reference's image. Usage: test_binding.py [--count N] [--seed S]."""
+reference's image. Also gradient scenes written through it give the reference encoder's words, and its angle tables are the
+reference's. Usage: test_binding.py [--count N] [--seed S]."""
 import argparse, os, random, sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, '..', 'tools'))
@@ -8,6 +9,7 @@ sys.path.insert(0, os.path.join(here, '..', 'bindings', 'python'))
 import fahrdraw  # noqa: E402
 from fdtools import commands as C, interp, reference  # noqa: E402
 from test_raster import scene  # noqa: E402
+import test_gradient  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser()
@@ -29,6 +31,22 @@ def main():
         got = b.words()
         if got != words or fahrdraw.check(got) != (w, h, len(cmds)): bad += 1; continue
         jobs.append((got, img))
+    for _ in range(a.count):
+        words, _img, src = test_gradient.gscene(r)
+        w, h, cmds = C.check(words, len(src))
+        b = fahrdraw.Buffer(w, h, len(words))
+        for c in cmds:
+            op = c[0]
+            if op == C.CLEAR: b.clear(c[1])
+            elif op == C.RECT: b.rect(*c[1:])
+            elif op == C.TRI: b.tri(*c[1:])
+            elif op == C.BLEND: b.blend(c[1])
+            elif op == C.IMAGE: b.image(*c[1:])
+            elif op == C.GLYPH: b.glyph(*c[1:])
+            else: b.paint(*c[1:])
+        if b.words() != words: bad += 1
+    for steps in (0, 63, 64, 65, 256, 257):
+        if fahrdraw.angle_table(steps) != (reference.angle_table(steps) if steps in (64, 256) else None): bad += 1
     assert fahrdraw.kernel() == interp.kernel.words(interp.kernel.raster())
     images = interp.run(jobs)
     for (words, img), have in zip(jobs, images):

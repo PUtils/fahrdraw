@@ -54,6 +54,7 @@ test "the vectors" {
         switch (line[0]) {
             'K' => good = sameWords(fd.kernel(), counted(f[1])),
             'T' => good = sameWords(fd.kernelTiled(), counted(f[1])),
+            'A' => good = sameWords(fd.angleTable(@intCast(f[1][0])) orelse &.{}, counted(f[2])),
             'B' => {
                 const m: usize = @intCast(f[1][3]);
                 const b = try fd.Buffer.begin(@intCast(f[1][0]), @intCast(f[1][1]), @intCast(f[1][2]));
@@ -69,6 +70,7 @@ test "the vectors" {
                         3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
                         5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
                         6 => b.glyph(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
+                        7 => b.paint(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
                         else => b.blend(u(x, 1)),
                     };
                 }
@@ -134,6 +136,7 @@ test "the vectors" {
                             3 => b.tri(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7)),
                             5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
                             6 => b.glyph(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
+                            7 => b.paint(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
                             else => b.blend(u(x, 1)),
                         }));
                     }

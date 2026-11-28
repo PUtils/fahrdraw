@@ -164,7 +164,7 @@ buffer cmds  = gpu.create(n);                 // the command buffer, written wit
 buffer srcs  = gpu.create(m);                 // the images' pixels, uploaded once
 buffer image = gpu.create_image(W, H);        // a display buffer: shown, never downloaded
 kernel k     = gpu.load(fahrdraw_raster);
-gpu.dispatch(k, tiles, 64, [cmds, image, srcs], [W, H, count]);
+gpu.dispatch(k, tiles, 64, [cmds, image, srcs], [W, H, count, FD_STOP_BOUND]);
 gpu.present(image, W, H);
 ```
 

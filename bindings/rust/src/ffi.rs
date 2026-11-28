@@ -65,6 +65,11 @@ extern "C" {
         b: *mut FdBuf, off: u32, stride: u32, gx: u32, gy: u32, gw: u32, gh: u32, dx: u32, dy: u32, colour: u32,
     ) -> c_int;
     #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fd_paint(
+        b: *mut FdBuf, kind: u32, off: u32, n: u32, a: u32, bb: u32, c: u32, d: u32, toff: u32, tn: u32,
+    ) -> c_int;
+    pub(crate) fn fd_angle_table(steps: u32, n: *mut usize) -> *const u32;
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn fd_text(
         b: *mut FdBuf, font: *const FdFont, utf8: *const c_char, len: usize, x: i32, y: i32, colour: u32, pen_x: *mut i32,
         pen_y: *mut i32,

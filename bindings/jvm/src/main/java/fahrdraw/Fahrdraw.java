@@ -35,6 +35,9 @@ public final class Fahrdraw {
     public static final int REPLACE = 0, OVER = 1;
     public static final int NEAREST = 0, BILINEAR = 1;
     public static final int MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
+    public static final int SOLID = 0, LINEAR = 1, RADIAL = 2, CONIC = 3;
+    /** A gradient's positions and a conic's angles run 0..TURN; STOP_BOUND is the kernels' second dispatch bound. */
+    public static final int MAX_STOPS = 256, TURN = 65536, STOP_BOUND = MAX_STOPS - 1;
 
     private Fahrdraw() {}
 
@@ -59,8 +62,9 @@ public final class Fahrdraw {
             case 10: return "library state";
             case 11: return "argument";
             case 12: return "image out of range";
-            case 13: return "image or glyph past the sources";
+            case 13: return "image, glyph, stops or angle table past the sources";
             case 14: return "glyph out of range";
+            case 15: return "paint out of range";
             default: return "error " + code;
         }
     }
@@ -68,7 +72,7 @@ public final class Fahrdraw {
     /** What check found in a buffer it accepts. */
     public record Info(int width, int height, int commands) {}
 
-    /** A buffer's bins for the tiled kernel, and the longest tile's list, its one bound. */
+    /** A buffer's bins for the tiled kernel, and the longest tile's list, its first bound. */
     public record Bins(int[] words, int longest) {}
 
     /** Where text left the pen. */
@@ -137,8 +141,8 @@ public final class Fahrdraw {
     private static final StructLayout FONT = MemoryLayout.structLayout(U32.withName("off"), U32.withName("stride"),
         U32.withName("line_height"), U32.withName("nglyphs"), PTR.withName("glyphs"), U32.withName("nkerns"),
         MemoryLayout.paddingLayout(PTR.byteSize() - 4), PTR.withName("kerns"));
-    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, text, words, check, kernel, kernelTiled, bins,
-        rgba;
+    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, paint, text, words, check, angleTable, kernel,
+        kernelTiled, bins, rgba;
     private static boolean loaded, started;
 
     private static MethodHandle fn(SymbolLookup l, String name, FunctionDescriptor d) {
@@ -160,6 +164,8 @@ public final class Fahrdraw {
         blend = fn(l, "fd_blend", FunctionDescriptor.of(U32, PTR, U32));
         image = fn(l, "fd_image", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32));
         glyph = fn(l, "fd_glyph", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
+        paint = fn(l, "fd_paint", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
+        angleTable = fn(l, "fd_angle_table", FunctionDescriptor.of(PTR, U32, PTR));
         text = fn(l, "fd_text", FunctionDescriptor.of(U32, PTR, PTR, PTR, SIZE, U32, U32, U32, PTR, PTR));
         words = fn(l, "fd_words", FunctionDescriptor.of(U32, PTR, PTR, SIZE, PTR));
         check = fn(l, "fd_check", FunctionDescriptor.of(U32, PTR, SIZE, SIZE, PTR));
@@ -246,6 +252,17 @@ public final class Fahrdraw {
             synchronized (LOCK) { ok(call(glyph, b, off, stride, gx, gy, gw, gh, dx, dy, colour)); }
         }
 
+        /** The paint for the rectangles, triangles and glyphs after it, in place of their colours: SOLID (every other argument 0),
+         *  or a LINEAR gradient from (a, b) to (c, d), a RADIAL one about (a, b) of radius c, or a CONIC one about (a, b) from the
+         *  angle c, its angles from the table of tn + 1 words at toff of the sources buffer (angleTable). Its n stops are two words
+         *  each at off: a position 0..TURN and a premultiplied colour. Points in 1/16 pixel. */
+        public void paint(int kind, int off, int n, int a, int bb, int c, int d, int toff, int tn) {
+            synchronized (LOCK) { ok(call(paint, b, kind, off, n, a, bb, c, d, toff, tn)); }
+        }
+
+        /** The solid paint: each rectangle, triangle and glyph after it in its own colour again. */
+        public void solid() { paint(SOLID, 0, 0, 0, 0, 0, 0, 0, 0); }
+
         /** UTF-8 bytes laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a
          *  visible glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD. */
         public Pen text(Font font, byte[] utf8, int x, int y, int colour) {
@@ -312,7 +329,22 @@ public final class Fahrdraw {
         }
     }
 
-    /** The raster kernel's words, for FahrGPU's loader. */
+    /** The standard angle table of steps 64 or 256 (steps + 1 words), to put in the sources buffer for a CONIC paint; null for
+     *  other steps. */
+    public static int[] angleTable(int steps) {
+        synchronized (LOCK) {
+            ready();
+            try (Arena a = Arena.ofConfined()) {
+                MemorySegment n = a.allocate(SIZE);
+                MemorySegment p = (MemorySegment) call(angleTable, steps, n);
+                if (p.equals(MemorySegment.NULL)) return null;
+                return p.reinterpret(n.get(SIZE, 0) * 4).toArray(U32);
+            }
+        }
+    }
+
+    /** The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, buffer 2 the sources; two bounds,
+     *  the command count and STOP_BOUND. */
     public static int[] kernel() {
         synchronized (LOCK) {
             ready();
@@ -325,7 +357,7 @@ public final class Fahrdraw {
         }
     }
 
-    /** The tiled kernel's words: buffer 2 the bins, the one bound the longest list. */
+    /** The tiled kernel's words: buffer 2 the sources, buffer 3 the bins; two bounds, the longest list and STOP_BOUND. */
     public static int[] kernelTiled() {
         synchronized (LOCK) {
             ready();

@@ -30,6 +30,15 @@ pub const BILINEAR: u32 = 1;
 pub const MAX_SIDE: u32 = 2048;
 pub const SUB: u32 = 16;
 pub const MAX_FIXED: u32 = 32768;
+pub const SOLID: u32 = 0;
+pub const LINEAR: u32 = 1;
+pub const RADIAL: u32 = 2;
+pub const CONIC: u32 = 3;
+pub const MAX_STOPS: u32 = 256;
+/// A gradient's positions and a conic's angles run 0..`TURN`.
+pub const TURN: u32 = 65536;
+/// The kernels' second dispatch bound.
+pub const STOP_BOUND: u32 = MAX_STOPS - 1;
 
 /// An answer other than `FD_OK`: [`Error::code`] is the `FD_E_*` number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,8 +62,9 @@ impl Error {
             10 => "library state",
             11 => "argument",
             12 => "image out of range",
-            13 => "image or glyph past the sources",
+            13 => "image, glyph, stops or angle table past the sources",
             14 => "glyph out of range",
+            15 => "paint out of range",
             _ => "error",
         }
     }
@@ -199,6 +209,17 @@ impl Buffer {
         let _g = lib()?;
         ok(unsafe { ffi::fd_glyph(self.b, off, stride, gx, gy, gw, gh, dx, dy, colour) })
     }
+    /// The paint for the rectangles, triangles and glyphs after it, in place of their colours: [`SOLID`] (every other argument 0),
+    /// or a [`LINEAR`] gradient from `(a, b)` to `(c, d)`, a [`RADIAL`] one about `(a, b)` of radius `c`, or a [`CONIC`] one about
+    /// `(a, b)` from the angle `c`, its angles from the table of `tn + 1` words at `toff` of the sources buffer ([`angle_table`]).
+    /// Its `n` stops are two words each at `off`: a position 0..[`TURN`] and a premultiplied colour. Points in 1/16 pixel.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(
+        &mut self, kind: u32, off: u32, n: u32, a: u32, b: u32, c: u32, d: u32, toff: u32, tn: u32,
+    ) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_paint(self.b, kind, off, n, a, b, c, d, toff, tn) })
+    }
     /// UTF-8 laid out in `font` from the pen at `(x, y)`, the left end of the first line's baseline, one glyph command a visible
     /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD, so any bytes will do.
     pub fn text(&mut self, font: &Font, utf8: &[u8], x: i32, y: i32, colour: u32) -> Result<(i32, i32), Error> {
@@ -226,7 +247,7 @@ impl Buffer {
         out.truncate(n);
         Ok(out)
     }
-    /// The bins for the tiled kernel, tiles `tile` x `tile` pixels, and the longest tile's list, the kernel's one bound.
+    /// The bins for the tiled kernel, tiles `tile` x `tile` pixels, and the longest tile's list, the kernel's first bound.
     pub fn bins(&self, tile: u32) -> Result<(Vec<u32>, u32), Error> {
         let _g = lib()?;
         let (mut n, mut longest) = (0usize, 0u32);
@@ -246,7 +267,17 @@ pub fn check(words: &[u32], sources: usize) -> Result<Info, Error> {
     Ok(Info { width: i.width, height: i.height, commands: i.commands })
 }
 
-/// The raster kernel's words, for FahrGPU's loader.
+/// The standard angle table of `steps` 64 or 256 (`steps + 1` words), to put in the sources buffer for a [`CONIC`] paint; `None`
+/// for other steps.
+pub fn angle_table(steps: u32) -> Result<Option<Vec<u32>>, Error> {
+    let _g = lib()?;
+    let mut n = 0usize;
+    let p = unsafe { ffi::fd_angle_table(steps, &mut n) };
+    Ok(if p.is_null() { None } else { Some(unsafe { std::slice::from_raw_parts(p, n) }.to_vec()) })
+}
+
+/// The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, buffer 2 the sources; two bounds,
+/// the command count and [`STOP_BOUND`].
 pub fn kernel() -> Result<Vec<u32>, Error> {
     let _g = lib()?;
     let mut n = 0usize;
@@ -254,7 +285,7 @@ pub fn kernel() -> Result<Vec<u32>, Error> {
     Ok(unsafe { std::slice::from_raw_parts(p, n) }.to_vec())
 }
 
-/// The tiled kernel's words: buffer 2 the bins, the one bound the longest list.
+/// The tiled kernel's words: buffer 2 the sources, buffer 3 the bins; two bounds, the longest list and [`STOP_BOUND`].
 pub fn kernel_tiled() -> Result<Vec<u32>, Error> {
     let _g = lib()?;
     let mut n = 0usize;

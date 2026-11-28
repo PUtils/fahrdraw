@@ -33,6 +33,7 @@ fn vectors() {
         let good = match line.as_bytes()[0] {
             b'K' => fahrdraw::kernel().unwrap() == counted(&f[1]),
             b'T' => fahrdraw::kernel_tiled().unwrap() == counted(&f[1]),
+            b'A' => fahrdraw::angle_table(f[1][0] as u32).unwrap().unwrap_or_default() == counted(&f[2]),
             b'B' => {
                 let m = f[1][3] as usize;
                 let mut b = fahrdraw::Buffer::new(f[1][0] as u32, f[1][1] as u32, f[1][2] as u32).unwrap();
@@ -44,6 +45,7 @@ fn vectors() {
                         3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
                         5 => b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)),
                         6 => b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)),
+                        7 => b.paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)),
                         _ => b.blend(u(1)),
                     }
                     .unwrap();
@@ -109,6 +111,7 @@ fn vectors() {
                                 3 => b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)),
                                 5 => b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)),
                                 6 => b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)),
+                                7 => b.paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)),
                                 _ => b.blend(u(1)),
                             }));
                         }

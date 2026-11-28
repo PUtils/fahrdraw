@@ -31,7 +31,7 @@ A command buffer is FahrGPU words, the same in every language:
 
 | Words | Meaning |
 |---|---|
-| `0x57524446` (`FDRW`), version, count, width, height | The header: the size is here because a kernel cannot read a dispatch's bounds; the count is the one bound, and drives the kernel's loop |
+| `0x57524446` (`FDRW`), version, count, width, height | The header: the size is here because a kernel cannot read a dispatch's bounds; the count is the first of the dispatch's two bounds, and drives the kernel's loop; the second, `FD_STOP_BOUND`, the most stop pairs a gradient walks |
 | `1, colour` | Clear every pixel |
 | `2, x0, y0, x1, y1, colour` | A rectangle, pixel coordinates, `x0 <= x < x1`, `y0 <= y < y1` |
 | `3, x0, y0, x1, y1, x2, y2, colour` | A triangle, fixed-point vertices, either winding |

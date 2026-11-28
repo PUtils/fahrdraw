@@ -43,6 +43,9 @@ public class VectorsTest {
                 good = Arrays.equals(Fahrdraw.kernel(), counted(f[1]));
             } else if (kind == 'T') {
                 good = Arrays.equals(Fahrdraw.kernelTiled(), counted(f[1]));
+            } else if (kind == 'A') {
+                int[] t = Fahrdraw.angleTable((int) f[1][0]);
+                good = Arrays.equals(t == null ? new int[0] : t, counted(f[2]));
             } else if (kind == 'B') {
                 int m = (int) f[1][3];
                 Fahrdraw.Buffer b = new Fahrdraw.Buffer((int) f[1][0], (int) f[1][1], (int) f[1][2]);
@@ -56,6 +59,7 @@ public class VectorsTest {
                         case 3 -> b.tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
                         case 5 -> b.image(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14]);
                         case 6 -> b.glyph(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
+                        case 7 -> b.paint(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                         default -> b.blend(u[1]);
                     }
                 }
@@ -108,6 +112,7 @@ public class VectorsTest {
                                 case 3 -> b[0].tri(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
                                 case 5 -> b[0].image(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14]);
                                 case 6 -> b[0].glyph(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
+                                case 7 -> b[0].paint(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                                 default -> b[0].blend(u[1]);
                             }
                         }));

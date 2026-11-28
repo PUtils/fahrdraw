@@ -15,10 +15,13 @@ import os
 ABI_VERSION = 2
 REPLACE, OVER = 0, 1
 MAX_SIDE, SUB, MAX_FIXED = 2048, 16, 32768
+SOLID, LINEAR, RADIAL, CONIC = 0, 1, 2, 3
+MAX_STOPS, TURN = 256, 65536  # a gradient's positions and a conic's angles run 0..TURN
+STOP_BOUND = MAX_STOPS - 1    # the kernels' second dispatch bound
 REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
            6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer',
-           10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image or glyph past the sources',
-           14: 'glyph out of range'}
+           10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image, glyph, stops or angle table past the sources',
+           14: 'glyph out of range', 15: 'paint out of range'}
 
 
 class FdError(Exception):
@@ -49,6 +52,9 @@ _lib.fd_tri.argtypes = [_p] + [_u32] * 7
 _lib.fd_blend.argtypes = [_p, _u32]
 _lib.fd_image.argtypes = [_p] + [_u32] * 14
 _lib.fd_glyph.argtypes = [_p] + [_u32] * 9
+_lib.fd_paint.argtypes = [_p] + [_u32] * 9
+_lib.fd_angle_table.argtypes = [_u32, ctypes.POINTER(ctypes.c_size_t)]
+_lib.fd_angle_table.restype = ctypes.POINTER(_u32)
 
 
 class _GlyphInfo(ctypes.Structure):
@@ -112,6 +118,13 @@ class Buffer:
         """The gw x gh coverage rect at gx, gy of the atlas at word off, copied 1:1 to dx, dy in colour."""
         _ok(_lib.fd_glyph(self._b, off, stride, gx, gy, gw, gh, dx, dy, colour))
 
+    def paint(self, kind, off=0, n=0, a=0, b=0, c=0, d=0, toff=0, tn=0):
+        """The paint for the rectangles, triangles and glyphs after it, in place of their colours: SOLID (every other argument 0),
+        or a LINEAR gradient from (a, b) to (c, d), a RADIAL one about (a, b) of radius c, or a CONIC one about (a, b) from the
+        angle c, its angles from the table of tn + 1 words at toff of the sources buffer (angle_table). Its n stops are two words
+        each at off: a position 0..TURN and a premultiplied colour. Points in 1/16 pixel."""
+        _ok(_lib.fd_paint(self._b, kind, off, n, a, b, c, d, toff, tn))
+
     def text(self, font, s, x, y, colour):
         """s (str or UTF-8 bytes) laid out from the pen at (x, y) on the baseline in a Font, one glyph command a visible glyph;
         the pen's end."""
@@ -128,7 +141,7 @@ class Buffer:
         return list(out)
 
     def bins(self, tile):
-        """The bins for the tiled kernel, tiles tile x tile pixels, and the longest list, the kernel's one bound."""
+        """The bins for the tiled kernel, tiles tile x tile pixels, and the longest list, the kernel's first bound."""
         n, longest = ctypes.c_size_t(), _u32()
         _ok(_lib.fd_bins(self._b, tile, None, 0, ctypes.byref(n), ctypes.byref(longest)))
         out = (_u32 * n.value)()
@@ -155,15 +168,24 @@ def check(words, sources=0):
     return tuple(info)
 
 
+def angle_table(steps):
+    """The standard angle table of steps 64 or 256 (steps + 1 words), to put in the sources buffer for a CONIC paint; None for
+    other steps."""
+    n = ctypes.c_size_t()
+    p = _lib.fd_angle_table(steps, ctypes.byref(n))
+    return [p[i] for i in range(n.value)] if p else None
+
+
 def kernel():
-    """The raster kernel's words, for FahrGPU's loader."""
+    """The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, buffer 2 the sources; two
+    bounds, the command count and STOP_BOUND."""
     n = ctypes.c_size_t()
     p = _lib.fd_kernel(ctypes.byref(n))
     return [p[i] for i in range(n.value)]
 
 
 def kernel_tiled():
-    """The tiled kernel's words: buffer 2 the bins, the one bound the longest list."""
+    """The tiled kernel's words: buffer 2 the sources, buffer 3 the bins; two bounds, the longest list and STOP_BOUND."""
     n = ctypes.c_size_t()
     p = _lib.fd_kernel_tiled(ctypes.byref(n))
     return [p[i] for i in range(n.value)]

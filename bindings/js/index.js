@@ -20,9 +20,12 @@ const ABI_VERSION = 2;
 const REPLACE = 0, OVER = 1;
 const NEAREST = 0, BILINEAR = 1;
 const MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
+const SOLID = 0, LINEAR = 1, RADIAL = 2, CONIC = 3;
+const MAX_STOPS = 256, TURN = 65536, STOP_BOUND = MAX_STOPS - 1;
 const REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
   6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument',
-  12: 'image out of range', 13: 'image or glyph past the sources', 14: 'glyph out of range'};
+  12: 'image out of range', 13: 'image, glyph, stops or angle table past the sources', 14: 'glyph out of range',
+  15: 'paint out of range'};
 
 class FdError extends Error {
   constructor(code) {
@@ -74,6 +77,9 @@ function load() {
       'uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
     glyph: native.func('int fd_glyph(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
       'uint32_t)'),
+    paint: native.func('int fd_paint(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
+      'uint32_t)'),
+    angleTable: native.func('const uint32_t *fd_angle_table(uint32_t, _Out_ size_t *)'),
     text: native.func('int fd_text(fd_buf *, const fd_font *, const uint8_t *, size_t, int32_t, int32_t, uint32_t, _Out_ int32_t *, ' +
       '_Out_ int32_t *)'),
     words: native.func('int fd_words(const fd_buf *, _Out_ uint32_t *, size_t, _Out_ size_t *)'),
@@ -157,6 +163,15 @@ class Buffer {
     ok(lib.glyph(this._b, u32(off), u32(stride), u32(gx), u32(gy), u32(gw), u32(gh), u32(dx), u32(dy), u32(colour)));
   }
   /**
+   * The paint for the rectangles, triangles and glyphs after it, in place of their colours: SOLID (every other argument 0), or a
+   * LINEAR gradient from (a, b) to (c, d), a RADIAL one about (a, b) of radius c, or a CONIC one about (a, b) from the angle c, its
+   * angles from the table of tn + 1 words at toff of the sources buffer (angleTable). Its n stops are two words each at off: a
+   * position 0..TURN and a premultiplied colour. Points in 1/16 pixel.
+   */
+  paint(kind, off = 0, n = 0, a = 0, b = 0, c = 0, d = 0, toff = 0, tn = 0) {
+    ok(lib.paint(this._b, u32(kind), u32(off), u32(n), u32(a), u32(b), u32(c), u32(d), u32(toff), u32(tn)));
+  }
+  /**
    * Text (a string, or UTF-8 bytes in a Uint8Array) laid out in a Font from the pen at (x, y), the left end of the first line's
    * baseline, one glyph command a visible glyph; where the pen ends, {x, y}. Bytes that are not UTF-8 are read as U+FFFD.
    */
@@ -176,7 +191,7 @@ class Buffer {
     ok(lib.words(this._b, out, out.length, n));
     return out.subarray(0, n[0]);
   }
-  /** The bins for the tiled kernel, tiles tile x tile pixels: {words, longest}, longest the kernel's one bound. */
+  /** The bins for the tiled kernel, tiles tile x tile pixels: {words, longest}, longest the kernel's first bound. */
   bins(tile) {
     const n = [0], longest = [0];
     ok(lib.bins(this._b, u32(tile), null, 0, n, longest));
@@ -194,19 +209,32 @@ function check(words, sources = 0) {
   return {width: info.width, height: info.height, commands: info.commands};
 }
 
-/** The raster kernel's words, for FahrGPU's loader, as a Uint32Array. */
+/**
+ * The standard angle table of steps 64 or 256 (steps + 1 words, a Uint32Array), to put in the sources buffer for a CONIC paint;
+ * null for other steps.
+ */
+function angleTable(steps) {
+  const n = [0];
+  const p = ready().angleTable(u32(steps), n);
+  return p === null ? null : Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
+}
+
+/**
+ * The raster kernel's words, for FahrGPU's loader, as a Uint32Array: buffer 0 the commands, buffer 1 the image, buffer 2 the
+ * sources; two bounds, the command count and STOP_BOUND.
+ */
 function kernel() {
   const n = [0];
   const p = ready().kernel(n);
   return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
 }
 
-/** The tiled kernel's words: buffer 2 the bins, the one bound the longest list. */
+/** The tiled kernel's words: buffer 2 the sources, buffer 3 the bins; two bounds, the longest list and STOP_BOUND. */
 function kernelTiled() {
   const n = [0];
   const p = ready().kernelTiled(n);
   return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
 }
 
-module.exports = {ABI_VERSION, REPLACE, OVER, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, FdError, init, rgba, Buffer, Font, check, kernel,
-  kernelTiled};
+module.exports = {ABI_VERSION, REPLACE, OVER, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, SOLID, LINEAR, RADIAL, CONIC, MAX_STOPS,
+  TURN, STOP_BOUND, FdError, init, rgba, Buffer, Font, check, angleTable, kernel, kernelTiled};

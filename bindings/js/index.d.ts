@@ -7,6 +7,13 @@ export const BILINEAR: 1;
 export const MAX_SIDE: 2048;
 export const SUB: 16;
 export const MAX_FIXED: 32768;
+export const SOLID: 0;
+export const LINEAR: 1;
+export const RADIAL: 2;
+export const CONIC: 3;
+export const MAX_STOPS: 256;
+export const TURN: 65536;
+export const STOP_BOUND: 255;
 
 /** An answer other than FD_OK; code is the FD_E_* number. */
 export class FdError extends Error {
@@ -54,6 +61,7 @@ export class Buffer {
   image(off: number, iw: number, ih: number, stride: number, dx0: number, dy0: number, dx1: number, dy1: number, sx0: number,
         sy0: number, sx1: number, sy1: number, filter?: number, opacity?: number): void;
   glyph(off: number, stride: number, gx: number, gy: number, gw: number, gh: number, dx: number, dy: number, colour: number): void;
+  paint(kind: number, off?: number, n?: number, a?: number, b?: number, c?: number, d?: number, toff?: number, tn?: number): void;
   text(font: Font, s: string | ArrayLike<number>, x: number, y: number, colour: number): {x: number; y: number};
   words(): Uint32Array;
   bins(tile: number): {words: Uint32Array; longest: number};
@@ -66,5 +74,6 @@ export interface Info {
 }
 
 export function check(words: ArrayLike<number>, sources?: number): Info;
+export function angleTable(steps: number): Uint32Array | null;
 export function kernel(): Uint32Array;
 export function kernelTiled(): Uint32Array;

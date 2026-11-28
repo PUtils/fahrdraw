@@ -23,6 +23,8 @@ test('the vectors', () => {
       good = JSON.stringify(Array.from(fd.kernel())) === JSON.stringify(counted(f[1]));
     } else if (line[0] === 'T') {
       good = JSON.stringify(Array.from(fd.kernelTiled())) === JSON.stringify(counted(f[1]));
+    } else if (line[0] === 'A') {
+      good = JSON.stringify(Array.from(fd.angleTable(f[1][0]) || [])) === JSON.stringify(counted(f[2]));
     } else if (line[0] === 'B') {
       const m = f[1][3];
       const b = new fd.Buffer(f[1][0], f[1][1], f[1][2]);
@@ -32,6 +34,7 @@ test('the vectors', () => {
         else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
         else if (a[0] === 5) b.image(...a.slice(1, 15));
         else if (a[0] === 6) b.glyph(...a.slice(1, 10));
+        else if (a[0] === 7) b.paint(...a.slice(1, 10));
         else b.blend(a[1]);
       }
       const want = counted(f[4 + m]);
@@ -73,6 +76,7 @@ test('the vectors', () => {
             else if (a[0] === 3) b.tri(a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
             else if (a[0] === 5) b.image(...a.slice(1, 15));
             else if (a[0] === 6) b.glyph(...a.slice(1, 10));
+            else if (a[0] === 7) b.paint(...a.slice(1, 10));
             else b.blend(a[1]);
           }));
         }

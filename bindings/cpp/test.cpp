@@ -44,6 +44,8 @@ int main(int argc, char **argv) {
             good = fahrdraw::kernel() == counted(f[1]);
         } else if (kind == 'T') {
             good = fahrdraw::kernel_tiled() == counted(f[1]);
+        } else if (kind == 'A') {
+            good = fahrdraw::angle_table(uint32_t(f[1][0])) == counted(f[2]);
         } else if (kind == 'B') {
             uint64_t m = f[1][3];
             fahrdraw::buffer b{uint32_t(f[1][0]), uint32_t(f[1][1]), uint32_t(f[1][2])};
@@ -56,6 +58,7 @@ int main(int argc, char **argv) {
                 case 3: b.tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
                 case 5: b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)); break;
                 case 6: b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
+                case 7: b.paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                 default: b.blend(u(1)); break;
                 }
             }
@@ -105,6 +108,7 @@ int main(int argc, char **argv) {
                         case 3: b->tri(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
                         case 5: b->image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)); break;
                         case 6: b->glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
+                        case 7: b->paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                         default: b->blend(u(1)); break;
                         }
                     })));

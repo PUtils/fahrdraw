@@ -65,15 +65,15 @@ def raster(named=False):
     paint = iff(b(EQ, R['mode'], c(0)), set_('p', R['col']), seq(*over))
 
     # ---- The paint: a gradient's colour at the pixel, for the rectangles, triangles and glyphs while one is set ----
-    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb w').split():
+    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb gw').split():
         R.num(n)
     def clamp(x):                              # each colour channel of register x above alpha read as alpha
         return seq(set_('c3', b(SHR, R[x], c(24))),
                    *[seq(set_('c%d' % i, chan(R[x], i)), iff(b(ULT, R['c3'], R['c%d' % i]), set_('c%d' % i, R['c3']))) for i in range(3)],
                    set_(x, b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))))
     divstep = seq(set_('rr', b(SHL, R['rr'], c(1))), set_('q', b(SHL, R['q'], c(1))),
-                  iff(b(ULE, R['den'], R['rr']), seq(set_('rr', b(SUB, R['rr'], R['den'])), set_('q', b(OR, R['q'], c(1))))))
-    sqstep = seq(set_('cand', b(OR, R['q'], R['bit'])),
+                  iff(b(ULE, R['den'], R['rr']), seq(set_('rr', b(SUB, R['rr'], R['den'])), set_('q', b(ADD, R['q'], c(1))))))
+    sqstep = seq(set_('cand', b(ADD, R['q'], R['bit'])),
                  iff(b(ULE, b(MUL, R['cand'], R['cand']), R['d2']), set_('q', R['cand'])),
                  set_('bit', b(SHR, R['bit'], c(1))))
     linear = seq(set_('ex', b(SUB, R['gc'], R['ga'])), set_('ey', b(SUB, R['gd'], R['gb'])),
@@ -102,18 +102,18 @@ def raster(named=False):
     def stop_at(dst, kk):                      # stop kk's position, read as at most 65536
         return seq(load(dst, SRCS, b(ADD, R['goff'], b(MUL, c(2), kk))), iff(b(ULT, c(65536), R[dst]), set_(dst, c(65536))))
     kk = R['k']
-    lerp = set_('col', b(OR, b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['w'])),
-                                                              b(MUL, chan(R['cb'], i), R['w'])), c(128)), c(8)), c(8 * i))
+    lerp = set_('col', b(OR, b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['gw'])),
+                                                              b(MUL, chan(R['cb'], i), R['gw'])), c(128)), c(8)), c(8 * i))
                                      for i in range(2)]),
-                            b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['w'])),
-                                                          b(MUL, chan(R['cb'], i), R['w'])), c(128)), c(8)), c(8 * i))
+                            b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['gw'])),
+                                                          b(MUL, chan(R['cb'], i), R['gw'])), c(128)), c(8)), c(8 * i))
                                     for i in range(2, 4)])))
     stopstep = iff(b(ULT, b(ADD, kk, c(1)), R['gn']), seq(
         stop_at('sa', kk), stop_at('sb', b(ADD, kk, c(1))),
         iff(b(ULE, R['sb'], R['gt']), seq(load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clamp('cb'),
                                           set_('col', R['cb'])),
             iff(b(ULE, R['sa'], R['gt']), seq(
-                set_('w', b(UDIV, b(SHL, b(SUB, R['gt'], R['sa']), c(8)), b(SUB, R['sb'], R['sa']))),
+                set_('gw', b(UDIV, b(SHL, b(SUB, R['gt'], R['sa']), c(8)), b(SUB, R['sb'], R['sa']))),
                 load('ca', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(1)))), clamp('ca'),
                 load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clamp('cb'),
                 lerp)))))

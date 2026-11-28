@@ -24,8 +24,17 @@ pub const bilinear: u32 = c.FD_BILINEAR;
 pub const max_side: u32 = c.FD_MAX_SIDE;
 pub const sub: u32 = c.FD_SUB;
 pub const max_fixed: u32 = c.FD_MAX_FIXED;
+pub const solid: u32 = c.FD_SOLID;
+pub const linear: u32 = c.FD_LINEAR;
+pub const radial: u32 = c.FD_RADIAL;
+pub const conic: u32 = c.FD_CONIC;
+pub const max_stops: u32 = c.FD_MAX_STOPS;
+/// A gradient's positions and a conic's angles run 0..turn.
+pub const turn: u32 = c.FD_TURN;
+/// The kernels' second dispatch bound.
+pub const stop_bound: u32 = c.FD_STOP_BOUND;
 
-pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Abi, Unknown };
+pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Paint, Abi, Unknown };
 
 fn ok(r: c_int) Error!void {
     return switch (r) {
@@ -44,6 +53,7 @@ fn ok(r: c_int) Error!void {
         12 => error.Image,
         13 => error.Sources,
         14 => error.Glyph,
+        15 => error.Paint,
         else => error.Unknown,
     };
 }
@@ -65,6 +75,7 @@ pub fn code(e: Error) u32 {
         error.Image => 12,
         error.Sources => 13,
         error.Glyph => 14,
+        error.Paint => 15,
         error.Abi, error.Unknown => 0,
     };
 }
@@ -148,6 +159,13 @@ pub const Buffer = struct {
     pub fn glyph(self: Buffer, off: u32, stride: u32, gx: u32, gy: u32, gw: u32, gh: u32, dx: u32, dy: u32, colour: u32) Error!void {
         return ok(c.fd_glyph(self.b, off, stride, gx, gy, gw, gh, dx, dy, colour));
     }
+    /// The paint for the rectangles, triangles and glyphs after it, in place of their colours: solid (every other argument 0), or a
+    /// linear gradient from (a, b) to (c, d), a radial one about (a, b) of radius c, or a conic one about (a, b) from the angle c,
+    /// its angles from the table of tn + 1 words at toff of the sources buffer (angleTable). Its n stops are two words each at off:
+    /// a position 0..turn and a premultiplied colour. Points in 1/16 pixel.
+    pub fn paint(self: Buffer, kind: u32, off: u32, n: u32, a: u32, b: u32, c_: u32, d: u32, toff: u32, tn: u32) Error!void {
+        return ok(c.fd_paint(self.b, kind, off, n, a, b, c_, d, toff, tn));
+    }
     /// UTF-8 laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a visible
     /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD.
     pub fn text(self: Buffer, font: Font, utf8: []const u8, x: i32, y: i32, colour: u32) Error!Pen {
@@ -174,7 +192,7 @@ pub const Buffer = struct {
         return out;
     }
     /// The bins for the tiled kernel, tiles tile x tile pixels, in memory from allocator that the caller frees, and the longest
-    /// tile's list, the kernel's one bound.
+    /// tile's list, the kernel's first bound.
     pub fn bins(self: Buffer, allocator: std.mem.Allocator, tile: u32) (Error || std.mem.Allocator.Error)!Bins {
         var n: usize = 0;
         var longest: u32 = 0;
@@ -196,14 +214,25 @@ pub fn check(w: []const u32, sources: usize) Error!Info {
     return .{ .width = i.width, .height = i.height, .commands = i.commands };
 }
 
-/// The raster kernel's words, for FahrGPU's loader. They are the library's: do not free them.
+/// The standard angle table of steps 64 or 256 (steps + 1 words), to put in the sources buffer for a conic paint; null for other
+/// steps. They are the library's: do not free them.
+pub fn angleTable(steps: u32) ?[]const u32 {
+    var n: usize = 0;
+    const p = c.fd_angle_table(steps, &n);
+    if (p == null) return null;
+    return p[0..n];
+}
+
+/// The raster kernel's words, for FahrGPU's loader: buffer 0 the commands, buffer 1 the image, buffer 2 the sources; two bounds,
+/// the command count and stop_bound. They are the library's: do not free them.
 pub fn kernel() []const u32 {
     var n: usize = 0;
     const p = c.fd_kernel(&n);
     return p[0..n];
 }
 
-/// The tiled kernel's words: buffer 2 the bins, the one bound the longest list. They are the library's: do not free them.
+/// The tiled kernel's words: buffer 2 the sources, buffer 3 the bins; two bounds, the longest list and stop_bound. They are the
+/// library's: do not free them.
 pub fn kernelTiled() []const u32 {
     var n: usize = 0;
     const p = c.fd_kernel_tiled(&n);
