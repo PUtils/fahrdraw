@@ -14,7 +14,8 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 3w) = (x = 3w)``,
   ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``,
   ``((w2w (x:word32) : word64) = 5w) = (x = 5w)``,
-  ``((w2w (x:word32) : word64) = 6w) = (x = 6w)``];
+  ``((w2w (x:word32) : word64) = 6w) = (x = 6w)``,
+  ``((w2w (x:word32) : word64) = 7w) = (x = 7w)``];
 val ptouch_def = Define `
   ptouch lx hx ly hy (Clear c) = T /\
   ptouch lx hx ly hy (Blend m) = T /\
@@ -23,7 +24,8 @@ val ptouch_def = Define `
     (MIN x0 (MIN x1 x2) <= 16 * hx - 8 /\ 16 * lx + 8 <= MAX x0 (MAX x1 x2) /\
      MIN y0 (MIN y1 y2) <= 16 * hy - 8 /\ 16 * ly + 8 <= MAX y0 (MAX y1 y2)) /\
   ptouch lx hx ly hy (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) = (dx0 < hx /\ lx < dx1 /\ dy0 < hy /\ ly < dy1) /\
-  ptouch lx hx ly hy (Glyph off st gx gy gw gh dx dy c) = (dx < hx /\ lx < dx + gw /\ dy < hy /\ ly < dy + gh)`;
+  ptouch lx hx ly hy (Glyph off st gx gy gw gh dx dy c) = (dx < hx /\ lx < dx + gw /\ dy < hy /\ ly < dy + gh) /\
+  ptouch lx hx ly hy (Paint k off n a b c d toff tn) = T`;
 val touches_ptouch = prove(``0 < ts ==> touches ts tx ty c = ptouch (tx * ts) (tx * ts + ts) (ty * ts) (ty * ts + ts) c``,
   strip_tac >> Cases_on `c` >> simp[touches_def, ptouch_def, RIGHT_ADD_DISTRIB] >>
   `16 * (tx * ts + ts - 1) + 8 = 16 * (tx * ts + ts) - 8 /\ 16 * (ty * ts + ts - 1) + 8 = 16 * (ty * ts + ts) - 8` by

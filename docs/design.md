@@ -38,6 +38,7 @@ A command buffer is FahrGPU words, the same in every language:
 | `4, mode` | The blend mode for the commands after it: 0 replace, 1 source-over |
 | `5, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity` | An image: the `iw` x `ih` pixels at word `off` of the sources buffer, row `y` at `off + y * stride`; its source rect `sx0 <= x < sx1`, `sy0 <= y < sy1` drawn over the pixels `dx0 <= x < dx1`, `dy0 <= y < dy1` |
 | `6, off, stride, gx, gy, gw, gh, dx, dy, colour` | A glyph: the `gw` x `gh` coverage rect at `gx`, `gy` of the atlas at word `off` of the sources buffer, drawn 1:1 over the pixels `dx <= x < dx + gw`, `dy <= y < dy + gh` in `colour` scaled by the coverage |
+| `7, kind, off, n, a, b, c, d, toff, tn` | The paint for the rectangles, triangles and glyphs after it: 0 solid (each its own colour again, every other field 0), 1 linear from `a`, `b` to `c`, `d`, 2 radial about `a`, `b` of radius `c`, 3 conic about `a`, `b` from the angle `c`, its angles from the table of `tn + 1` words at `toff` of the sources; the `n` stops at word `off` of the sources |
 
 **Images** live in a sources buffer of premultiplied words, bound to the dispatch beside the command buffer and uploaded once, so a
 frame's commands stay small. A destination pixel's centre maps into the source rect in 1/256 source pixels; nearest takes the pixel
@@ -54,7 +55,19 @@ glyph's whole rect is replaced, its uncovered pixels by 0). One atlas serves eve
 glyph table (each glyph's rect, bearing and advance, and kerning pairs): left to right from a pen position, one glyph command a
 visible glyph, newlines back to the start a line height down. It parses no fonts; a tool turns a font into an atlas and its table.
 
-Later: gradients, clipping rectangles. A
+**Gradients** are a paint: a paint command sets what the rectangles, triangles and glyphs after it are filled with, in place of
+their colours, until a solid paint ends it (a glyph's coverage scales the paint as it scales a colour). Each pixel's centre, in 1/16
+pixel, gives a `t` from 0 to 65536: on a linear gradient its projection on the line from the first point to the second, exactly; on
+a radial one its distance from the centre (the integer square root) over the radius; on a conic one its angle from the start,
+clockwise on screen, from the quadrant's pseudo-angle `|dy| / (|dx| + |dy|)` looked up in a table of 64 or 256 steps in the
+sources and mixed in 256ths between entries (`fd_angle_table` gives the standard ones; both cost the kernel the same, the larger
+is closer to the true angle). Past either end `t` stays at the end. The stops, 1 to 256, are two words each in the sources, a
+position 0..65536 in order and a premultiplied colour; before the first and past the last the end colours carry on, and between two
+the two are mixed channel by channel in 256ths, rounded to nearest, so the paint stays premultiplied. The kernel walks the stop
+pairs in a loop of the dispatch's second bound, `FD_STOP_BOUND`. The checker refuses a paint whose stops or table reach past the
+sources.
+
+Later: clipping rectangles. A
 command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
 dispatch, so the kernel never sees one.
 
@@ -123,6 +136,9 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
    (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with the sources) and tested. **Text done:** the
    glyph command, 8-bit coverages four to a word drawn 1:1 in a colour, in the specification, both kernels, the checker, the encoder
    and the binner, all proved, and tested; the library's layout (`fd_text`) and the atlas tool are tested against a reference.
+5. Gradients. **Done:** the paint command, linear, radial and conic with stops in the sources, in the specification, both
+   kernels, the checker, the encoder and the binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`,
+   `bins_correct` with paints; the kernel's gradient arithmetic in `fdGrad`), and tested.
 
 ## Open
 

@@ -88,8 +88,8 @@ def raster(named=False):
                  iff(b(ULE, R['gc'], R['q']), set_('gt', c(65536)), set_('gt', b(UDIV, b(SHL, R['q'], c(16)), R['gc']))))
     def absv(dst, src): return iff(b(SLE, c(0), R[src]), set_(dst, R[src]), set_(dst, b(SUB, c(0), R[src])))
     conic = seq(set_('ex', b(SUB, R['cx'], R['ga'])), set_('ey', b(SUB, R['cy'], R['gb'])), absv('ax', 'ex'), absv('ay', 'ey'),
-                iff(b(EQ, b(ADD, R['ax'], R['ay']), c(0)), set_('gu', c(0)),
-                    set_('gu', b(UDIV, b(SHL, R['ay'], c(16)), b(ADD, R['ax'], R['ay'])))),
+                set_('gu', b(UDIV, b(SHL, R['ay'], c(16)),
+                             b(ADD, b(ADD, R['ax'], R['ay']), b(EQ, b(ADD, R['ax'], R['ay']), c(0))))),
                 set_('gj', b(SHR, b(MUL, R['gu'], R['gtn']), c(16))), set_('gf', b(AND, b(SHR, b(MUL, R['gu'], R['gtn']), c(8)), c(255))),
                 load('tj', SRCS, b(ADD, R['gto'], R['gj'])), set_('tj', b(AND, R['tj'], c(0xFFFF))),
                 iff(b(EQ, R['gj'], R['gtn']), set_('qa', R['tj']),
@@ -108,16 +108,18 @@ def raster(named=False):
                             b(OR, *[b(SHL, b(SHR, b(ADD, b(ADD, b(MUL, chan(R['ca'], i), b(SUB, c(256), R['gw'])),
                                                           b(MUL, chan(R['cb'], i), R['gw'])), c(128)), c(8)), c(8 * i))
                                     for i in range(2, 4)])))
+    clampcol, clampca, clampcb = clamp('col'), clamp('ca'), clamp('cb')
+    stopa, stopb = stop_at('sa', kk), stop_at('sb', b(ADD, kk, c(1)))
     stopstep = iff(b(ULT, b(ADD, kk, c(1)), R['gn']), seq(
-        stop_at('sa', kk), stop_at('sb', b(ADD, kk, c(1))),
-        iff(b(ULE, R['sb'], R['gt']), seq(load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clamp('cb'),
+        stopa, stopb,
+        iff(b(ULE, R['sb'], R['gt']), seq(load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clampcb,
                                           set_('col', R['cb'])),
             iff(b(ULE, R['sa'], R['gt']), seq(
                 set_('gw', b(UDIV, b(SHL, b(SUB, R['gt'], R['sa']), c(8)), b(SUB, R['sb'], R['sa']))),
-                load('ca', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(1)))), clamp('ca'),
-                load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clamp('cb'),
+                load('ca', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(1)))), clampca,
+                load('cb', SRCS, b(ADD, R['goff'], b(ADD, b(MUL, c(2), kk), c(3)))), clampcb,
                 lerp)))))
-    stops = seq(load('col', SRCS, b(ADD, R['goff'], c(1))), clamp('col'), ('Loop', R.num('k'), STOP_BOUND, stopstep))
+    stops = seq(load('col', SRCS, b(ADD, R['goff'], c(1))), clampcol, ('Loop', R.num('k'), STOP_BOUND, stopstep))
     grad = seq(iff(b(EQ, R['pk'], c(1)), linear, iff(b(EQ, R['pk'], c(2)), radial, conic)), stops)
     fill = iff(b(NE, R['pk'], c(0)), grad)
     paintcmd = seq(*[arg(n, i + 1) for i, n in enumerate(('pk goff gn ga gb gc gd gto gtn').split())],
@@ -210,6 +212,7 @@ def raster(named=False):
                                    iff(b(EQ, R['op'], c(6)), glyph,
                                        iff(b(EQ, R['op'], c(7)), paintcmd))))))))
 
+    parts.update(clampcol=clampcol, clampca=clampca, clampcb=clampcb, lerp=lerp, stopa=stopa, stopb=stopb)
     parts.update(divstep=divstep, sqstep=sqstep, linear=linear, radial=radial, conic=conic, stopstep=stopstep, stops=stops,
                  grad=grad, fill=fill, paintcmd=paintcmd)
     parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
@@ -317,7 +320,7 @@ def hol_s(s, ind=0, names=()):
     raise ValueError(k)
 
 
-ORDER = ['over', 'paint', 'divstep', 'sqstep', 'linear', 'radial', 'conic', 'stopstep', 'stops', 'grad', 'fill', 'paintcmd', 'clear', 'blend',
+ORDER = ['over', 'paint', 'divstep', 'sqstep', 'linear', 'radial', 'conic', 'clampcol', 'clampca', 'clampcb', 'lerp', 'stopa', 'stopb', 'stopstep', 'stops', 'grad', 'fill', 'paintcmd', 'clear', 'blend',
          'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'step']
 
 

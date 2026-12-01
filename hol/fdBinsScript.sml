@@ -118,7 +118,7 @@ Theorem tiled_draws:
   hs < LENGTH bufs /\ hs <> hi /\ LENGTH (EL hs bufs) < 4294967296 /\ srcs_ok (LENGTH (EL hs bufs)) cs /\
   EL hc bufs = cw /\ EL hb bufs = bins ts w h cs /\ LENGTH (EL hi bufs) = w * h /\
   0 < gs /\ w * h <= ngroups * gs /\ ngroups * gs < 4294967296 ==>
-  dispatch tiled_kernel bufs [hc; hi; hs; hb] [L] ngroups gs = LUPDATE (draw (EL hs bufs) w h cs (EL hi bufs)) hi bufs
+  dispatch tiled_kernel bufs [hc; hi; hs; hb] [L; 255] ngroups gs = LUPDATE (draw (EL hs bufs) w h cs (EL hi bufs)) hi bufs
 Proof
   strip_tac >> mp_tac (Q.INST [`bw` |-> `bins ts w h cs`, `tw` |-> `ntiles ts w`] tiled_correct) >>
   impl_tac >- (fs[] >> irule bins_sound >> fs[]) >> simp[]

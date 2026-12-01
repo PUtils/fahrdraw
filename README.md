@@ -56,7 +56,7 @@ size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words
 | Piece | What it is |
 |---|---|
 | [`core/fd.pnk`](core/fd.pnk) | The checker and the encoder, in Pancake, with their C entry points; CakeML compiles them |
-| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
+| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_paint`, `fd_angle_table`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
 | [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
 | [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
 | [`include/fahrdraw.hpp`](include/fahrdraw.hpp) | The C++ binding, header-only |
@@ -117,6 +117,12 @@ the bins do not fit the room given, and otherwise 0, having written exactly the 
 and nothing else; its entry point stores that answer. Whatever the answer, it writes no memory but the bins' room and the
 control block's answer cells.
 
+**Gradients.** [`hol/fdGradScript.sml`](hol/fdGradScript.sml): the kernel's paint code computes the specification's fill for every
+pixel. The linear gradient's projection is divided a bit a step (`divchain`, `linear_run`), the radial one's distance is an integer
+square root a bit a step (`sqchain`, `radial_run`), and the conic one's angle interpolates the table (`conic_run`). The stop search
+and the premultiplied mix in 256ths are the specification's (`stops_run`, `grad_run`), and so is the whole fill (`fill_run`). With them,
+`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct` and `bins_correct` cover the paint command.
+
 Not proved: the few lines of C that lay the buffers out and call the entry points, and the link from Pancake's semantics to the
 compiled object. CakeML's compiler theorem for Pancake (`pan_to_target_compile_semantics`) is about a whole program run from `main`;
 it says nothing about an `export fun` called from C after `main` has returned, which is how this library is used.
@@ -151,12 +157,16 @@ it says nothing about an `export fun` called from C after `main` has returned, w
   pixel the reference's; the checker refuses bad glyph fields and glyphs past the sources. [`tests/test_text.py`](tests/test_text.py)
   lays 2000 random strings out with `fd_text` (broken UTF-8, missing glyphs, kerning, newlines, pens off the image, buffers that
   run out part way) and compares every answer, pen and word with the reference layout.
+- **Gradients:** [`tests/test_gradient.py`](tests/test_gradient.py) runs linear, radial and conic paints with random stops (in order
+  or not, hard edges, colours premultiplied or not, positions past a turn), the standard angle tables and random ones, points near,
+  far and on the pixels, set and reset between rectangles, triangles, glyphs and images under both blend modes, through both kernels:
+  300 scenes, every pixel the reference's; the checker refuses bad paint fields and stops or tables past the sources.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,
   and coordinates out of range.
 
 ## What it is
 
-A program builds a list of draw commands (clear, rectangles, triangles, images, glyphs, blending) in a language-neutral command buffer.
+A program builds a list of draw commands (clear, rectangles, triangles, images, glyphs, gradient paints, blending) in a language-neutral command buffer.
 fahrdraw's kernels, run as one FahrGPU dispatch, turn the commands into pixels in a display buffer, and the program presents it:
 
 ```

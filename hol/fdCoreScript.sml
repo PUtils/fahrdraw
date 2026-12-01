@@ -9,7 +9,7 @@ Libs
 
 (* ---- The helpers: a command's size, and whether its words are valid ---- *)
 
-val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else if v = 6w then 10 else 0`;
+val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else if v = 6w then 10 else if v = 7w then 10 else 0`;
 val csize_correct = prove(``FLOOKUP s.locals «op» = SOME (ValWord v) ==>
    evaluate (csize_body, s) = (SOME (Return (ValWord (n2w (csz v)))), s with locals := FEMPTY)``,
   strip_tac >> simp[csize_body_def] >> rpt (CHANGED_TAC (fs (flag :: run_ss)) ORELSE IF_CASES_TAC) >> fs[csz_def, panSemTheory.state_component_equality]);
@@ -31,6 +31,11 @@ val cvalid_def = Define `
       glyph_ok (w2n (EL 1 args)) (w2n (EL 2 args)) (w2n (EL 3 args)) (w2n (EL 4 args)) (w2n (EL 5 args)) (w2n (EL 6 args))
                (w2n (EL 7 args)) /\
       w2n (EL 0 args) + ((w2n (EL 3 args) + w2n (EL 5 args) - 1) * w2n (EL 1 args) + (w2n (EL 2 args) + w2n (EL 4 args) - 1) DIV 4) < ilen
+    else if oc = 7w then
+      paint_ok (w2n (EL 0 args)) (w2n (EL 1 args)) (w2n (EL 2 args)) (w2n (EL 3 args)) (w2n (EL 4 args)) (w2n (EL 5 args))
+               (w2n (EL 6 args)) (w2n (EL 7 args)) (w2n (EL 8 args)) /\
+      (w2n (EL 0 args) = 0 \/ (w2n (EL 1 args) + 2 * w2n (EL 2 args) <= ilen /\
+                               (w2n (EL 0 args) = 3 ==> w2n (EL 7 args) + w2n (EL 8 args) + 1 <= ilen)))
     else F`;
 val pss = run_ss @ [panSemTheory.eval_def, mem_load_def, flag];
 val w2w_lemmas = map blastLib.BBLAST_PROVE [
@@ -49,11 +54,18 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 4w) = (x = 4w)``,
   ``((w2w (x:word32) : word64) = 5w) = (x = 5w)``,
   ``((w2w (x:word32) : word64) = 6w) = (x = 6w)``,
+  ``((w2w (x:word32) : word64) = 7w) = (x = 7w)``,
+  ``((w2w (x:word32) : word64) = 64w) = (x = 64w)``,
+  ``((w2w (x:word32) : word64) = 256w) = (x = 256w)``,
+  ``((w2w (x:word32) : word64) = w2w y) = (x = y)``,
+  ``((3w : word64) <+ w2w (x:word32)) = (3w <+ x)``,
+  ``((256w : word64) <+ w2w (x:word32)) = (256w <+ x)``,
+  ``((65535w : word64) <+ w2w (x:word32)) = (65535w <+ x)``,
   ``((8192w : word64) <+ w2w (x:word32)) = (8192w <+ x)``,
   ``((65536w : word64) <+ w2w (x:word32)) = (65536w <+ x)``,
   ``((255w : word64) <+ w2w (x:word32)) = (255w <+ x)``,
   ``((w2w (x:word32) : word64) <=+ w2w y) = (x <=+ y)``];
-val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w \/ oc = 6w``,
+val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w \/ oc = 6w \/ oc = 7w``,
   rw[csz_def] >> fs w2w_lemmas);
 val lsr_n2w = prove(``(x:word32) >>> k = n2w (w2n x DIV 2 ** k)``,
   ONCE_REWRITE_TAC [GSYM wordsTheory.w2n_11] >> REWRITE_TAC [wordsTheory.w2n_lsr, wordsTheory.w2n_n2w] >>
@@ -145,15 +157,43 @@ val glyph_tac = fs [WORD_NOT_LOWER, WORD_LO, WORD_LS, g_wide, g_rows, ne0, w2n_w
    TRY (qpat_x_assum `_ <= w2n _` mp_tac) >> TRY (qpat_x_assum `w2n _ < _` mp_tac) >>
    DEP_REWRITE_TAC [l_fits, LESS_MOD] >> rpt conj_tac >> fs[] >> TRY decide_tac;
 end;
+(* The paint command's fields as numbers: its stops' end and its table's end in the sources. *)
+local open wordsTheory arithmeticTheory in
+val p_stops = prove(``ilen < 18446744073709551616 ==>
+   ((n2w ilen : word64) <+ w2w (o':word32) + w2w (s:word32) << 1 <=> ilen < w2n o' + 2 * w2n s)``,
+  strip_tac >> assume_tac (Q.INST [`x` |-> `o'`] w2n32) >> assume_tac (Q.INST [`x` |-> `s`] w2n32) >>
+  simp[w2w_def, WORD_MUL_LSL, word_mul_n2w, word_add_n2w, word_lo_n2w]);
+val p_table = prove(``ilen < 18446744073709551616 ==>
+   ((n2w ilen : word64) <+ w2w (t:word32) + w2w (n:word32) + 1w <=> ilen < w2n t + w2n n + 1)``,
+  strip_tac >> assume_tac (Q.INST [`x` |-> `t`] w2n32) >> assume_tac (Q.INST [`x` |-> `n`] w2n32) >>
+  simp[w2w_def, word_add_n2w, word_lo_n2w]);
+(* The paint closer works on the command's fields alone: it drops the facts about the state, so the simplifier does not see the memory. *)
+val cvp = prove(``cvalid ilen 7w args <=>
+    paint_ok (w2n (EL 0 args)) (w2n (EL 1 args)) (w2n (EL 2 args)) (w2n (EL 3 args)) (w2n (EL 4 args)) (w2n (EL 5 args))
+             (w2n (EL 6 args)) (w2n (EL 7 args)) (w2n (EL 8 args)) /\
+    (w2n (EL 0 args) = 0 \/ (w2n (EL 1 args) + 2 * w2n (EL 2 args) <= ilen /\
+                             (w2n (EL 0 args) = 3 ==> w2n (EL 7 args) + w2n (EL 8 args) + 1 <= ilen)))``, simp[cvalid_def]);
+val w2n_nums = map (fn k => prove(mk_eq (mk_eq (``w2n (x:word32)``, numSyntax.term_of_int k), mk_eq (``x:word32``, ``n2w ^(numSyntax.term_of_int k) : word32``)),
+   Cases_on `x` >> simp[])) [1, 2, 3, 64, 256];
+val w2n_addk = prove(``k < 4294967296 ==> w2n ((w2w (t:word32) : word64) + n2w k) = w2n t + k``,
+  strip_tac >> assume_tac (Q.ISPEC `t:word32` w2n_lt) >> fs[] >> simp[w2w_def, word_add_n2w, w2n_n2w]);
+val zlt = prove(``0 < w2n (x:word32) <=> x <> 0w``, Cases_on `x` >> simp[]);
+val le3 = prove(``w2n (x:word32) <= 3 <=> x = 0w \/ x = 1w \/ x = 2w \/ x = 3w``,
+  Cases_on `x` >> fs[] >> `n <= 3 <=> n = 0 \/ n = 1 \/ n = 2 \/ n = 3` by decide_tac >> simp[]);
+fun no_state a = not (exists (fn v => fst (dest_var v) = "s") (free_vars a));
+val paint_tac = POP_ASSUM_LIST (MAP_EVERY assume_tac o rev o filter (no_state o concl)) >>
+  rewrite_tac[cvp, paint_ok_def, max_fixed_def, turn_def] >> fs[WORD_LO, WORD_LS, WORD_NOT_LOWER, WORD_NOT_LOWER_EQUAL] >>
+  `ilen MOD 18446744073709551616 = ilen` by simp[] >> fs (w2n_nums @ [w2n_addk, zlt, le3]) >> rw[] >> fs[zlt] >> TRY decide_tac;
+end;
 val cmd_ok_correct = prove(``s.locals = FEMPTY |+ («a», ValWord a) |+ («op», ValWord (w2w oc)) |+ («z», ValWord (n2w (csz (w2w oc)))) |+ («ilen», ValWord (n2w ilen)) /\
    0 < csz (w2w oc) /\ ilen < 18446744073709551616 /\
    (!j. j < csz (w2w oc) ==> a + n2w (8 * j) IN s.memaddrs /\ s.memory (a + n2w (8 * j)) = Word (w2w (EL j (oc :: args)))) ==>
    ?r. evaluate (cmd_ok_body, s) = (SOME (Return (ValWord r)), s with locals := FEMPTY) /\ (r = 0w <=> cvalid ilen oc args)``,
   (strip_tac >> drule csz_pos >> strip_tac >> rpt BasicProvers.VAR_EQ_TAC >> fs[csz_def] >>
   map_every (fn j => TRY (qpat_assum `!j. j < _ ==> _` (qspec_then [QUOTE (Int.toString j)] (assume_tac o SIMP_RULE (srw_ss()) [])))) (List.tabulate (15, I)) >>
-  simp[cmd_ok_body_def] >> rpt (CHANGED_TAC (fs (pss @ w2w_lemmas @ [FLOOKUP_UPDATE, img_end, img_end2, w2w0])) ORELSE IF_CASES_TAC) >>
+  simp[cmd_ok_body_def] >> rpt (CHANGED_TAC (fs (pss @ w2w_lemmas @ [FLOOKUP_UPDATE, img_end, img_end2, w2w0, p_stops, p_table])) ORELSE IF_CASES_TAC) >>
   ((fs[cvalid_def, image_ok_def, max_side_def, premul_w, panSemTheory.state_component_equality, wordsTheory.WORD_NOT_LOWER, wordsTheory.WORD_NOT_LOWER_EQUAL, wordsTheory.WORD_LO, wordsTheory.WORD_LS, wordsTheory.w2n_w2w] >> TRY decide_tac >> NO_TAC) ORELSE
-  glyph_tac)));
+  (paint_tac >> NO_TAC) ORELSE glyph_tac)));
 
 
 (* ---- Calls ---- *)
@@ -275,7 +315,7 @@ val omap_cons = prove(``(?cs. OPTION_MAP (CONS c) X = SOME cs /\ srcs_ok l cs) <
 val dpre_dcmds = prove(``!m ws. (?cs. dcmds m ws = SOME cs /\ srcs_ok ilen cs) <=> dpre ilen m ws = SOME []``,
   Induct >- (Cases >> simp[dcmds_def, dpre_def, srcs_ok_def]) >> Cases >- simp[dcmds_def, dpre_def] >>
   rename1 `oc :: ws` >> simp[dcmds_def, dpre_def] >>
-  Cases_on `oc = 1w` >> Cases_on `oc = 2w` >> Cases_on `oc = 3w` >> Cases_on `oc = 4w` >> Cases_on `oc = 5w` >> Cases_on `oc = 6w` >>
+  Cases_on `oc = 1w` >> Cases_on `oc = 2w` >> Cases_on `oc = 3w` >> Cases_on `oc = 4w` >> Cases_on `oc = 5w` >> Cases_on `oc = 6w` >> Cases_on `oc = 7w` >>
   fs[csz_def, cvalid_def] >> fs w2w_lemmas >>
   BasicProvers.EVERY_CASE_TAC >> fs[omap_cons] >> fs[srcs_ok_def, image_ok_def, glyph_ok_def, max_side_def, max_rows_def, max_fixed_def] >> rw[EQ_IMP_THM] >> fs[]);
 val dcmds_len = prove(``!n ws cs. dcmds n ws = SOME cs ==> LENGTH cs = n``,
@@ -342,7 +382,7 @@ val begin_correct = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\
   rpt (CHANGED_TAC (fs (pss2 @ [mem_store_def, mem_stores_def, flatten_def, lo_n2w, ls_n2w, word_lo_n2w])) ORELSE IF_CASES_TAC) >>
   fs[panSemTheory.state_component_equality] >> rfs[] >> fs[]);
 
-val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15) \/ (oc = 6w /\ csz (w2w oc) = 10)``,
+val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15) \/ (oc = 6w /\ csz (w2w oc) = 10) \/ (oc = 7w /\ csz (w2w oc) = 10)``,
   rw[csz_def] >> fs w2w_lemmas);
 
 val w2w_inc = prove(``w2n (x:word32) + 1 < 2 ** 32 ==> (w2w x : word64) + 1w = w2w (x + 1w)``,
@@ -385,6 +425,13 @@ val dc1_def = Define `
            off :: st :: gx :: gy :: gw :: gh :: dx :: dy :: c :: ws =>
              if premul c /\ glyph_ok (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) then
                SOME (Glyph (w2n off) (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) c, ws)
+             else NONE
+         | _ => NONE)
+      else if op = 7w then
+        (case ws of
+           k :: off :: m :: a :: b :: c :: d :: toff :: tn :: ws =>
+             if paint_ok (w2n k) (w2n off) (w2n m) (w2n a) (w2n b) (w2n c) (w2n d) (w2n toff) (w2n tn) then
+               SOME (Paint (w2n k) (w2n off) (w2n m) (w2n a) (w2n b) (w2n c) (w2n d) (w2n toff) (w2n tn), ws)
              else NONE
          | _ => NONE)
       else NONE`;

@@ -3,7 +3,7 @@
    source-over on premultiplied colour rounded to nearest. *)
 Theory fdSpec
 Ancestors
-  integer words list rich_list
+  integer words list rich_list logroot
 Libs
   wordsLib intLib
 
@@ -18,6 +18,10 @@ Datatype:
       | Glyph num num num num num num num num word32
           (* off stride gx gy gw gh dx dy colour: the gw x gh coverage rect at gx, gy of the atlas at off in the sources, four
              8-bit coverages a word, drawn 1:1 over dx <= x < dx + gw, dy <= y < dy + gh *)
+      | Paint num num num num num num num num num
+          (* kind off n a b c d toff tn: the paint for the rectangles, triangles and glyphs after it. Kind 0 solid; 1 linear from
+             (a, b) to (c, d); 2 radial about (a, b) of radius c; 3 conic about (a, b) from the angle c, its angles from the table of
+             tn + 1 words at toff in the sources. The n stops are two words each at off in the sources. *)
 End
 
 (* ---- The format ---- *)
@@ -65,6 +69,22 @@ Definition glyph_ok_def:
     gy + gh <= max_rows /\ dx <= max_side /\ (dy : num) <= max_side
 End
 
+Definition turn_def:
+  turn = 65536n
+End
+
+(* A paint command's fields, but for where its stops and table are: solid with every other field 0; or 1 to 256 stops, points in
+   the fixed-point range, a linear gradient's two points apart, a radial one's radius above 0, a conic one's start below a turn and
+   its table 64 or 256 steps; the fields a kind does not use 0. *)
+Definition paint_ok_def:
+  paint_ok kind off n a b c d toff tn <=>
+    if kind = 0n then off = 0n /\ n = 0n /\ a = 0n /\ b = 0n /\ c = 0n /\ d = 0n /\ toff = 0n /\ tn = 0n
+    else kind <= 3 /\ 0 < n /\ n <= 256 /\ a < max_fixed /\ b < max_fixed /\
+      (if kind = 1 then c < max_fixed /\ d < max_fixed /\ (a <> c \/ b <> d) /\ toff = 0 /\ tn = 0
+       else if kind = 2 then 0 < c /\ c < max_fixed /\ d = 0 /\ toff = 0 /\ tn = 0
+       else c < turn /\ d = 0 /\ (tn = 64 \/ tn = 256))
+End
+
 (* The commands of a buffer's words after its header, count of them, or NONE if they are not exactly count well-formed commands. *)
 Definition dcmds_def:
   dcmds 0 ws = (if ws = [] then SOME [] else NONE) /\
@@ -106,6 +126,13 @@ Definition dcmds_def:
                OPTION_MAP (CONS (Glyph (w2n off) (w2n st) (w2n gx) (w2n gy) (w2n gw) (w2n gh) (w2n dx) (w2n dy) c)) (dcmds n ws)
              else NONE
          | _ => NONE)
+      else if op = 7w then
+        (case ws of
+           k :: off :: m :: a :: b :: c :: d :: toff :: tn :: ws =>
+             if paint_ok (w2n k) (w2n off) (w2n m) (w2n a) (w2n b) (w2n c) (w2n d) (w2n toff) (w2n tn) then
+               OPTION_MAP (CONS (Paint (w2n k) (w2n off) (w2n m) (w2n a) (w2n b) (w2n c) (w2n d) (w2n toff) (w2n tn))) (dcmds n ws)
+             else NONE
+         | _ => NONE)
       else NONE
 End
 
@@ -116,6 +143,7 @@ Definition srcs_ok_def:
     EVERY (\c. case c of
                  Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa => off + (ih - 1) * st + iw <= ilen
                | Glyph off st gx gy gw gh dx dy col => off + (gy + gh - 1) * st + (gx + gw - 1) DIV 4 < ilen
+               | Paint k off n a b c d toff tn => k = 0 \/ (off + 2 * n <= ilen /\ (k = 3 ==> toff + tn + 1 <= ilen))
                | _ => T) cs
 End
 
@@ -225,25 +253,102 @@ Definition tint_def:
       (n2w (sc 0 + 256 * sc 1 + 65536 * sc 2 + 16777216 * sc 3) : word32)
 End
 
-Definition cstep_def:
-  cstep src px py (p, mode) (Clear c) = (c, mode) /\
-  cstep src px py (p, mode) (Blend m) = (p, m) /\
-  cstep src px py (p, mode) (Rect x0 y0 x1 y1 c) =
-    (if x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1 then paint mode c p else p, mode) /\
-  cstep src px py (p, mode) (Tri x0 y0 x1 y1 x2 y2 c) =
-    (if covers (int_of_num x0) (int_of_num y0) (int_of_num x1) (int_of_num y1) (int_of_num x2) (int_of_num y2) px py
-       then paint mode c p else p, mode) /\
-  cstep src px py (p, mode) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
-    (if dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
-       paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p, mode) /\
-  cstep src px py (p, mode) (Glyph off st gx gy gw gh dx dy c) =
-    (if dx <= px /\ px < dx + gw /\ dy <= py /\ py < dy + gh then
-       paint mode (tint c (coverage src off st (gx + px - dx) (gy + py - dy))) p else p, mode)
+(* ---- A gradient ---- *)
+
+(* A colour with each channel above alpha read as alpha, so that any word is a premultiplied colour. *)
+Definition clamp_def:
+  clamp c = (n2w (MIN (chan c 0) (chan c 3) + 256 * MIN (chan c 1) (chan c 3) + 65536 * MIN (chan c 2) (chan c 3) +
+                  16777216 * chan c 3) : word32)
 End
 
-(* The pixel (px, py) becomes, from p, under commands cs reading images from the sources src. *)
+(* Two colours mixed, the second weighted w / 256, each channel rounded to nearest. *)
+Definition lerp_def:
+  lerp c0 c1 w =
+    let m = \i. (chan c0 i * (256 - w) + chan c1 i * w + 128) DIV 256 in
+      (n2w (m 0 + 256 * m 1 + 65536 * m 2 + 16777216 * m 3) : word32)
+End
+
+(* The colour at t (0..turn) of the n stops at off in the sources, two words each: a position, read as at most a turn, and a colour,
+   read premultiplied. Before the first stop its colour, past the last the last's, between two the two mixed in 256ths: read in
+   order, each pair of stops past t leaving the colour as it is, so stops in order give the usual gradient and any words some colour. *)
+Definition spos_def:
+  spos (src : word32 list) off k = MIN (w2n (EL (off + 2 * k) src)) turn
+End
+
+Definition sstep_def:
+  sstep src off t c k =
+    let a = spos src off k in
+    let b = spos src off (k + 1) in
+      if b <= t then clamp (EL (off + 2 * k + 3) src)
+      else if a <= t then lerp (clamp (EL (off + 2 * k + 1) src)) (clamp (EL (off + 2 * k + 3) src)) (((t - a) * 256) DIV (b - a))
+      else c
+End
+
+Definition stops_def:
+  stops src off n t = FOLDL (sstep src off t) (clamp (EL (off + 1) src)) (COUNT_LIST (n - 1))
+End
+
+(* Where pixel (px, py)'s centre falls on a gradient, 0..turn: on a linear one its projection on the line, exactly; on a radial one
+   its distance from the centre, the integer square root in 1/16 pixel, over the radius; on a conic one its angle from the start,
+   clockwise, from the quadrant's pseudo-angle |dy| / (|dx| + |dy|) looked up in the table and mixed in 256ths between entries. *)
+Definition grad_t_def:
+  grad_t (src : word32 list) kind (a : num) (b : num) (c : num) (d : num) toff tn px py =
+    let ex = int_of_num (16 * px + 8) - &a in
+    let ey = int_of_num (16 * py + 8) - &b in
+    if kind = 1n then
+      let fx = &c - &a in
+      let fy = &d - &b in
+      let num = ex * fx + ey * fy in
+      let den = fx * fx + fy * fy in
+        if num <= 0 then 0n else if den <= num then turn else Num ((num * &turn) / den)
+    else if kind = 2 then
+      let r = ROOT 2 (Num (ex * ex + ey * ey)) in
+        if c <= r then turn else (r * turn) DIV c
+    else
+      let ax = Num (ABS ex) in
+      let ay = Num (ABS ey) in
+      let u = (if ax + ay = 0 then 0 else (ay * turn) DIV (ax + ay)) in
+      let j = (u * tn) DIV turn in
+      let f = ((u * tn) DIV 256) MOD 256 in
+      let tab = \i. int_of_num (w2n (EL (toff + i) src) MOD turn) in
+      let qa = (if j = tn then tab j else tab j + ((tab (j + 1) - tab j) * &f) / 256) in
+      let th = (if 0 <= ey then (if 0 <= ex then qa else 32768 - qa) else if ex < 0 then 32768 + qa else 65536 - qa) in
+        Num ((th - &c) % &turn)
+End
+
+(* A gradient's colour at pixel (px, py). *)
+Definition gcol_def:
+  gcol src kind off n a b c d toff tn px py = stops src off n (grad_t src kind a b c d toff tn px py)
+End
+
+(* The colour a rectangle, triangle or glyph of colour col is filled with under the paint g (a paint command's nine fields). *)
+Definition fill_def:
+  fill src g px py col =
+    if HD g = 0n then col
+    else gcol src (EL 0 g) (EL 1 g) (EL 2 g) (EL 3 g) (EL 4 g) (EL 5 g) (EL 6 g) (EL 7 g) (EL 8 g) px py
+End
+
+(* The pixel, the blend mode and the paint after one command. *)
+Definition cstep_def:
+  cstep src px py (p, mode, g) (Clear c) = (c, mode, g) /\
+  cstep src px py (p, mode, g) (Blend m) = (p, m, g) /\
+  cstep src px py (p, mode, g) (Paint k off n a b c d toff tn) = (p, mode, [k; off; n; a; b; c; d; toff; tn]) /\
+  cstep src px py (p, mode, g) (Rect x0 y0 x1 y1 c) =
+    (if x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1 then paint mode (fill src g px py c) p else p, mode, g) /\
+  cstep src px py (p, mode, g) (Tri x0 y0 x1 y1 x2 y2 c) =
+    (if covers (int_of_num x0) (int_of_num y0) (int_of_num x1) (int_of_num y1) (int_of_num x2) (int_of_num y2) px py
+       then paint mode (fill src g px py c) p else p, mode, g) /\
+  cstep src px py (p, mode, g) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
+    (if dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
+       paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p, mode, g) /\
+  cstep src px py (p, mode, g) (Glyph off st gx gy gw gh dx dy c) =
+    (if dx <= px /\ px < dx + gw /\ dy <= py /\ py < dy + gh then
+       paint mode (tint (fill src g px py c) (coverage src off st (gx + px - dx) (gy + py - dy))) p else p, mode, g)
+End
+
+(* The pixel (px, py) becomes, from p, under commands cs reading images, atlases and stops from the sources src: replacing, solid. *)
 Definition pixel_def:
-  pixel src cs px py p = FST (FOLDL (cstep src px py) (p, 0n) cs)
+  pixel src cs px py p = FST (FOLDL (cstep src px py) (p, 0n, REPLICATE 9 0n) cs)
 End
 
 (* The image a command buffer draws over img, its images read from the sources src: row by row, width w. *)
