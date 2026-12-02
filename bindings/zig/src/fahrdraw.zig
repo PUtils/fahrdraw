@@ -34,7 +34,7 @@ pub const turn: u32 = c.FD_TURN;
 /// The kernels' second dispatch bound.
 pub const stop_bound: u32 = c.FD_STOP_BOUND;
 
-pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Paint, Abi, Unknown };
+pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Paint, Clip, Abi, Unknown };
 
 fn ok(r: c_int) Error!void {
     return switch (r) {
@@ -54,6 +54,7 @@ fn ok(r: c_int) Error!void {
         13 => error.Sources,
         14 => error.Glyph,
         15 => error.Paint,
+        16 => error.Clip,
         else => error.Unknown,
     };
 }
@@ -76,6 +77,7 @@ pub fn code(e: Error) u32 {
         error.Sources => 13,
         error.Glyph => 14,
         error.Paint => 15,
+        error.Clip => 16,
         error.Abi, error.Unknown => 0,
     };
 }
@@ -165,6 +167,11 @@ pub const Buffer = struct {
     /// a position 0..turn and a premultiplied colour. Points in 1/16 pixel.
     pub fn paint(self: Buffer, kind: u32, off: u32, n: u32, a: u32, b: u32, c_: u32, d: u32, toff: u32, tn: u32) Error!void {
         return ok(c.fd_paint(self.b, kind, off, n, a, b, c_, d, toff, tn));
+    }
+    /// The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
+    /// before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on.
+    pub fn clip(self: Buffer, x0: u32, y0: u32, x1: u32, y1: u32) Error!void {
+        return ok(c.fd_clip(self.b, x0, y0, x1, y1));
     }
     /// UTF-8 laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a visible
     /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD.

@@ -65,6 +65,7 @@ impl Error {
             13 => "image, glyph, stops or angle table past the sources",
             14 => "glyph out of range",
             15 => "paint out of range",
+            16 => "clip out of range",
             _ => "error",
         }
     }
@@ -219,6 +220,13 @@ impl Buffer {
     ) -> Result<(), Error> {
         let _g = lib()?;
         ok(unsafe { ffi::fd_paint(self.b, kind, off, n, a, b, c, d, toff, tn) })
+    }
+    /// The clip for the commands after it, [`Buffer::clear`] among them: only the pixels `x0 <= x < x1`, `y0 <= y < y1` change. It
+    /// replaces the clip before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to
+    /// draw on.
+    pub fn clip(&mut self, x0: u32, y0: u32, x1: u32, y1: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_clip(self.b, x0, y0, x1, y1) })
     }
     /// UTF-8 laid out in `font` from the pen at `(x, y)`, the left end of the first line's baseline, one glyph command a visible
     /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD, so any bytes will do.

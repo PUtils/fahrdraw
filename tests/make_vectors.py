@@ -5,8 +5,8 @@ the same answers and the same words. One test a line, numbers separated by space
     A | steps | n w1 ... wn                            fd_angle_table(steps): its words, or n = 0 if it gives NULL
     C | S | n w1 ... wn | answer [width height commands]   fd_check on n words, with a sources buffer of S words
     E | W H CAP m | op a1 ... a14 (m times) | a0 a1 ... am | n w1 ... wn
-        fd_begin(W, H, CAP), then m commands (op 1 clear, 2 rect, 3 tri, 4 blend, 5 image, 6 glyph, 7 paint; arguments padded
-        with 0 to 14); the answer of fd_begin and of each command; the buffer's words, or n = 0 if fd_begin refused.
+        fd_begin(W, H, CAP), then m commands (op 1 clear, 2 rect, 3 tri, 4 blend, 5 image, 6 glyph, 7 paint, 8 clip; arguments
+        padded with 0 to 14); the answer of fd_begin and of each command; the buffer's words, or n = 0 if fd_begin refused.
     B | W H CAP m | op a1 ... a14 (m times) | tile | answer | n w1 ... wn
         a buffer written as for E, every command taken, then fd_bins at that tile size: the answer, and the bins (n = 0 if refused),
         whose fourth word is the longest list fd_bins also gives.
@@ -28,10 +28,15 @@ from test_raster import scene  # noqa: E402
 from test_image import iscene, image_cmd  # noqa: E402
 from test_glyph import gscene, glyph_cmd  # noqa: E402
 import test_gradient  # noqa: E402
+import test_clip  # noqa: E402
 import test_text  # noqa: E402
 from fdtools import text as TX  # noqa: E402
 
-OPS = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5, 'glyph': 6, 'paint': 7}
+OPS = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5, 'glyph': 6, 'paint': 7, 'clip': 8}
+
+def clip_scene(r):
+    w, h, cmds, img, src = test_clip.cscene(r)
+    return C.encode(w, h, cmds), img, src
 
 def s32(v):
     """A signed number as its 32-bit two's complement."""
@@ -75,6 +80,11 @@ PAINT_REFUSED = [('paint', 4, 0, 1, 0, 0, 1, 1, 0, 0), ('paint', 0, 1, 0, 0, 0, 
                  ('paint', 1, 0xFFFFFFFF, 1, 0, 0, 1, 1, 0, 0), ('paint', 3, 0, 1, 0, 0, 0, 0, 0xFFFFFFFF - 10, 64),
                  ('paint', 0, 0, 0, 0, 0, 0, 0, 0, 0)]
 
+# Clips the encoder must refuse, one for each coordinate (FD_E_CLIP), between ones it must take.
+M = C.MAX_SIDE
+CLIP_EDGES = [('clip', M, M, M, M), ('clip', M + 1, 0, 0, 0), ('clip', 0, M + 1, 0, 0), ('clip', 0, 0, M + 1, 0), ('clip', 0, 0, 0, M + 1),
+              ('clip', 0xFFFFFFFF, 1, 2, 3), ('clip', 5, 6, 1, 2), ('clip', 0, 0, 0, 0)]
+
 def encode_vector(w, h, cap, cmds):
     """An E line: fd_begin(w, h, cap) and the commands, with each answer and the words from the reference encoder."""
     ops = ' | '.join(' '.join(map(str, ((OPS[c[0]],) + c[1:] + (0,) * 15)[:15])) for c in cmds)
@@ -108,7 +118,7 @@ def main():
     for _ in range(a.count // 2):
         k = r.random()
         if k < 0.4: words, ilen = scene(r)[0], 0
-        else: words, _img, src = iscene(r) if k < 0.6 else gscene(r) if k < 0.8 else test_gradient.gscene(r); ilen = len(src)
+        else: words, _img, src = (iscene if k < 0.55 else gscene if k < 0.7 else test_gradient.gscene if k < 0.85 else clip_scene)(r); ilen = len(src)
         w, h, cmds = C.check(words, ilen)
         ops = ' | '.join(' '.join(map(str, (c + (0,) * 15)[:15])) for c in cmds)
         T = r.choice([0, 1, 2, 3, 5, 8, 16, 2048, 2049, r.randrange(1, 40)])
@@ -119,7 +129,7 @@ def main():
         k = r.random()
         if k < 0.4: words, ilen = scene(r)[0], r.choice([0, 1, 100])
         else:
-            words, _img, src = iscene(r) if k < 0.6 else gscene(r) if k < 0.8 else test_gradient.gscene(r)
+            words, _img, src = (iscene if k < 0.55 else gscene if k < 0.7 else test_gradient.gscene if k < 0.85 else clip_scene)(r)
             ilen = r.choice([len(src), len(src), r.randrange(len(src)), 0xFFFFFFFF])
         if r.random() < 0.6: words = mutate(r, words)
         lines.append('C | %d | %s | %s' % (ilen, nums(words), ' '.join(map(str, code(words, ilen)))))
@@ -164,6 +174,19 @@ def main():
             cmds.append(tuple(c))
         lines.append(encode_vector(w, h, cap, cmds))
     lines.append(encode_vector(4, 4, 1000, list(PAINT_REFUSED)))
+    # Clips the same way: valid ones and mutated ones, between rectangles and clears.
+    for _ in range(a.count // 4):
+        w, h, cap = r.randrange(1, 64), r.randrange(1, 64), r.choice([1000, 1000, r.randrange(5, 40)])
+        cmds = []
+        for _ in range(r.randrange(1, 8)):
+            k = r.random()
+            if k < 0.15: cmds.append(('clear', C.rgba(r.randrange(256), r.randrange(256), r.randrange(256)))); continue
+            if k < 0.3: cmds.append(('rect', 0, 0, w, h, C.rgba(r.randrange(256), r.randrange(256), r.randrange(256)))); continue
+            c = list(test_clip.clip_cmd(r, w, h))
+            if k < 0.6: c[r.randrange(1, 5)] = r.choice([0, 1, 2047, 2048, 2049, 65536, 0xFFFFFFFF, r.getrandbits(32)])
+            cmds.append(tuple(c))
+        lines.append(encode_vector(w, h, cap, cmds))
+    lines.append(encode_vector(4, 4, 1000, list(CLIP_EDGES)))
     for _ in range(a.count):
         lines.append(text_vector(r))
     with open(a.out, 'w') as f:

@@ -35,6 +35,7 @@ test('the vectors', () => {
         else if (a[0] === 5) b.image(...a.slice(1, 15));
         else if (a[0] === 6) b.glyph(...a.slice(1, 10));
         else if (a[0] === 7) b.paint(...a.slice(1, 10));
+        else if (a[0] === 8) b.clip(...a.slice(1, 5));
         else b.blend(a[1]);
       }
       const want = counted(f[4 + m]);
@@ -77,6 +78,7 @@ test('the vectors', () => {
             else if (a[0] === 5) b.image(...a.slice(1, 15));
             else if (a[0] === 6) b.glyph(...a.slice(1, 10));
             else if (a[0] === 7) b.paint(...a.slice(1, 10));
+            else if (a[0] === 8) b.clip(...a.slice(1, 5));
             else b.blend(a[1]);
           }));
         }

@@ -21,7 +21,7 @@ STOP_BOUND = MAX_STOPS - 1    # the kernels' second dispatch bound
 REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
            6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer',
            10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image, glyph, stops or angle table past the sources',
-           14: 'glyph out of range', 15: 'paint out of range'}
+           14: 'glyph out of range', 15: 'paint out of range', 16: 'clip out of range'}
 
 
 class FdError(Exception):
@@ -53,6 +53,7 @@ _lib.fd_blend.argtypes = [_p, _u32]
 _lib.fd_image.argtypes = [_p] + [_u32] * 14
 _lib.fd_glyph.argtypes = [_p] + [_u32] * 9
 _lib.fd_paint.argtypes = [_p] + [_u32] * 9
+_lib.fd_clip.argtypes = [_p] + [_u32] * 4
 _lib.fd_angle_table.argtypes = [_u32, ctypes.POINTER(ctypes.c_size_t)]
 _lib.fd_angle_table.restype = ctypes.POINTER(_u32)
 
@@ -124,6 +125,11 @@ class Buffer:
         angle c, its angles from the table of tn + 1 words at toff of the sources buffer (angle_table). Its n stops are two words
         each at off: a position 0..TURN and a premultiplied colour. Points in 1/16 pixel."""
         _ok(_lib.fd_paint(self._b, kind, off, n, a, b, c, d, toff, tn))
+
+    def clip(self, x0, y0, x1, y1):
+        """The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
+        before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on."""
+        _ok(_lib.fd_clip(self._b, x0, y0, x1, y1))
 
     def text(self, font, s, x, y, colour):
         """s (str or UTF-8 bytes) laid out from the pen at (x, y) on the baseline in a Font, one glyph command a visible glyph;

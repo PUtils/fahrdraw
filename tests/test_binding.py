@@ -1,6 +1,6 @@
 """The Python binding, end to end: random scenes written through it (and so through the library's encoder) give the reference
 encoder's words, the library's checker accepts them, and FahrGPU's interpreter, running the library's kernel words on them, draws the
-reference's image. Also gradient scenes written through it give the reference encoder's words, and its angle tables are the
+reference's image. Also gradient and clip scenes written through it give the reference encoder's words, and its angle tables are the
 reference's. Usage: test_binding.py [--count N] [--seed S]."""
 import argparse, os, random, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -10,6 +10,11 @@ import fahrdraw  # noqa: E402
 from fdtools import commands as C, interp, reference  # noqa: E402
 from test_raster import scene  # noqa: E402
 import test_gradient  # noqa: E402
+import test_clip  # noqa: E402
+
+def clip_scene(r):
+    w, h, cmds, _img, src = test_clip.cscene(r)
+    return C.encode(w, h, cmds), src
 
 def main():
     ap = argparse.ArgumentParser()
@@ -31,8 +36,8 @@ def main():
         got = b.words()
         if got != words or fahrdraw.check(got) != (w, h, len(cmds)): bad += 1; continue
         jobs.append((got, img))
-    for _ in range(a.count):
-        words, _img, src = test_gradient.gscene(r)
+    for i in range(2 * a.count):
+        words, src = test_gradient.gscene(r)[::2] if i < a.count else clip_scene(r)
         w, h, cmds = C.check(words, len(src))
         b = fahrdraw.Buffer(w, h, len(words))
         for c in cmds:
@@ -43,7 +48,8 @@ def main():
             elif op == C.BLEND: b.blend(c[1])
             elif op == C.IMAGE: b.image(*c[1:])
             elif op == C.GLYPH: b.glyph(*c[1:])
-            else: b.paint(*c[1:])
+            elif op == C.PAINT: b.paint(*c[1:])
+            else: b.clip(*c[1:])
         if b.words() != words: bad += 1
     for steps in (0, 63, 64, 65, 256, 257):
         if fahrdraw.angle_table(steps) != (reference.angle_table(steps) if steps in (64, 256) else None): bad += 1

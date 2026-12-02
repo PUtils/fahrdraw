@@ -62,6 +62,7 @@ export class Buffer {
         sy0: number, sx1: number, sy1: number, filter?: number, opacity?: number): void;
   glyph(off: number, stride: number, gx: number, gy: number, gw: number, gh: number, dx: number, dy: number, colour: number): void;
   paint(kind: number, off?: number, n?: number, a?: number, b?: number, c?: number, d?: number, toff?: number, tn?: number): void;
+  clip(x0: number, y0: number, x1: number, y1: number): void;
   text(font: Font, s: string | ArrayLike<number>, x: number, y: number, colour: number): {x: number; y: number};
   words(): Uint32Array;
   bins(tile: number): {words: Uint32Array; longest: number};

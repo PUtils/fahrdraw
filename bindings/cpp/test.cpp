@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
                 case 5: b.image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)); break;
                 case 6: b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                 case 7: b.paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
+                case 8: b.clip(u(1), u(2), u(3), u(4)); break;
                 default: b.blend(u(1)); break;
                 }
             }
@@ -109,6 +110,7 @@ int main(int argc, char **argv) {
                         case 5: b->image(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9), u(10), u(11), u(12), u(13), u(14)); break;
                         case 6: b->glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                         case 7: b->paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
+                        case 8: b->clip(u(1), u(2), u(3), u(4)); break;
                         default: b->blend(u(1)); break;
                         }
                     })));

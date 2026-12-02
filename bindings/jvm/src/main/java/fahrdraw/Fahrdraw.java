@@ -65,6 +65,7 @@ public final class Fahrdraw {
             case 13: return "image, glyph, stops or angle table past the sources";
             case 14: return "glyph out of range";
             case 15: return "paint out of range";
+            case 16: return "clip out of range";
             default: return "error " + code;
         }
     }
@@ -141,8 +142,8 @@ public final class Fahrdraw {
     private static final StructLayout FONT = MemoryLayout.structLayout(U32.withName("off"), U32.withName("stride"),
         U32.withName("line_height"), U32.withName("nglyphs"), PTR.withName("glyphs"), U32.withName("nkerns"),
         MemoryLayout.paddingLayout(PTR.byteSize() - 4), PTR.withName("kerns"));
-    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, paint, text, words, check, angleTable, kernel,
-        kernelTiled, bins, rgba;
+    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, paint, clip, text, words, check, angleTable,
+        kernel, kernelTiled, bins, rgba;
     private static boolean loaded, started;
 
     private static MethodHandle fn(SymbolLookup l, String name, FunctionDescriptor d) {
@@ -165,6 +166,7 @@ public final class Fahrdraw {
         image = fn(l, "fd_image", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32));
         glyph = fn(l, "fd_glyph", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
         paint = fn(l, "fd_paint", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
+        clip = fn(l, "fd_clip", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32));
         angleTable = fn(l, "fd_angle_table", FunctionDescriptor.of(PTR, U32, PTR));
         text = fn(l, "fd_text", FunctionDescriptor.of(U32, PTR, PTR, PTR, SIZE, U32, U32, U32, PTR, PTR));
         words = fn(l, "fd_words", FunctionDescriptor.of(U32, PTR, PTR, SIZE, PTR));
@@ -262,6 +264,10 @@ public final class Fahrdraw {
 
         /** The solid paint: each rectangle, triangle and glyph after it in its own colour again. */
         public void solid() { paint(SOLID, 0, 0, 0, 0, 0, 0, 0, 0); }
+
+        /** The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
+         *  before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on. */
+        public void clip(int x0, int y0, int x1, int y1) { synchronized (LOCK) { ok(call(clip, b, x0, y0, x1, y1)); } }
 
         /** UTF-8 bytes laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a
          *  visible glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD. */

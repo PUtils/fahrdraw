@@ -71,6 +71,7 @@ test "the vectors" {
                         5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
                         6 => b.glyph(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
                         7 => b.paint(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
+                        8 => b.clip(u(x, 1), u(x, 2), u(x, 3), u(x, 4)),
                         else => b.blend(u(x, 1)),
                     };
                 }
@@ -137,6 +138,7 @@ test "the vectors" {
                             5 => b.image(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9), u(x, 10), u(x, 11), u(x, 12), u(x, 13), u(x, 14)),
                             6 => b.glyph(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
                             7 => b.paint(u(x, 1), u(x, 2), u(x, 3), u(x, 4), u(x, 5), u(x, 6), u(x, 7), u(x, 8), u(x, 9)),
+                            8 => b.clip(u(x, 1), u(x, 2), u(x, 3), u(x, 4)),
                             else => b.blend(u(x, 1)),
                         }));
                     }

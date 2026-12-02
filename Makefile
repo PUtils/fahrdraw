@@ -31,6 +31,7 @@ build/fdinterp: $(NF)/test/harness_load.pnk $(NF)/gpu.pnk $(NF)/gpuops.pnk $(NF)
 
 # The shared vectors every binding replays, written from the Python reference.
 build/vectors.txt: tests/make_vectors.py tests/test_core.py tests/test_glyph.py tests/test_image.py tests/test_raster.py tests/test_text.py \
+  tests/test_gradient.py tests/test_clip.py \
   tools/fdtools/commands.py tools/fdtools/kernel.py tools/fdtools/text.py
 	mkdir -p build
 	python3 tests/make_vectors.py $@

@@ -51,6 +51,7 @@ inline const char *reason(int code) {
     case FD_E_SOURCES: return "image, glyph, stops or angle table past the sources";
     case FD_E_GLYPH: return "glyph out of range";
     case FD_E_PAINT: return "paint out of range";
+    case FD_E_CLIP: return "clip out of range";
     default: return "error";
     }
 }
@@ -133,6 +134,9 @@ public:
                uint32_t toff = 0, uint32_t tn = 0) {
         ok(fd_paint(b_, kind, off, n, a, b, c, d, toff, tn));
     }
+    // The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
+    // before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on.
+    void clip(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) { ok(fd_clip(b_, x0, y0, x1, y1)); }
     // UTF-8 laid out in a font from the pen at (x, y) on the baseline, one glyph command a visible glyph; where the pen ends.
     pen text(const font &f, std::string_view utf8, int32_t x, int32_t y, uint32_t colour) {
         fd_font t = f.table();

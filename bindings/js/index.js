@@ -25,7 +25,7 @@ const MAX_STOPS = 256, TURN = 65536, STOP_BOUND = MAX_STOPS - 1;
 const REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
   6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument',
   12: 'image out of range', 13: 'image, glyph, stops or angle table past the sources', 14: 'glyph out of range',
-  15: 'paint out of range'};
+  15: 'paint out of range', 16: 'clip out of range'};
 
 class FdError extends Error {
   constructor(code) {
@@ -79,6 +79,7 @@ function load() {
       'uint32_t)'),
     paint: native.func('int fd_paint(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
       'uint32_t)'),
+    clip: native.func('int fd_clip(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t)'),
     angleTable: native.func('const uint32_t *fd_angle_table(uint32_t, _Out_ size_t *)'),
     text: native.func('int fd_text(fd_buf *, const fd_font *, const uint8_t *, size_t, int32_t, int32_t, uint32_t, _Out_ int32_t *, ' +
       '_Out_ int32_t *)'),
@@ -171,6 +172,11 @@ class Buffer {
   paint(kind, off = 0, n = 0, a = 0, b = 0, c = 0, d = 0, toff = 0, tn = 0) {
     ok(lib.paint(this._b, u32(kind), u32(off), u32(n), u32(a), u32(b), u32(c), u32(d), u32(toff), u32(tn)));
   }
+  /**
+   * The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
+   * before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on.
+   */
+  clip(x0, y0, x1, y1) { ok(lib.clip(this._b, u32(x0), u32(y0), u32(x1), u32(y1))); }
   /**
    * Text (a string, or UTF-8 bytes in a Uint8Array) laid out in a Font from the pen at (x, y), the left end of the first line's
    * baseline, one glyph command a visible glyph; where the pen ends, {x, y}. Bytes that are not UTF-8 are read as U+FFFD.
