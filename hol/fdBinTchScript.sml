@@ -25,7 +25,8 @@ val ptouch_def = Define `
      MIN y0 (MIN y1 y2) <= 16 * hy - 8 /\ 16 * ly + 8 <= MAX y0 (MAX y1 y2)) /\
   ptouch lx hx ly hy (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) = (dx0 < hx /\ lx < dx1 /\ dy0 < hy /\ ly < dy1) /\
   ptouch lx hx ly hy (Glyph off st gx gy gw gh dx dy c) = (dx < hx /\ lx < dx + gw /\ dy < hy /\ ly < dy + gh) /\
-  ptouch lx hx ly hy (Paint k off n a b c d toff tn) = T`;
+  ptouch lx hx ly hy (Paint k off n a b c d toff tn) = T /\
+  ptouch lx hx ly hy (Clip x0 y0 x1 y1) = T`;
 val touches_ptouch = prove(``0 < ts ==> touches ts tx ty c = ptouch (tx * ts) (tx * ts + ts) (ty * ts) (ty * ts + ts) c``,
   strip_tac >> Cases_on `c` >> simp[touches_def, ptouch_def, RIGHT_ADD_DISTRIB] >>
   `16 * (tx * ts + ts - 1) + 8 = 16 * (tx * ts + ts) - 8 /\ 16 * (ty * ts + ts - 1) + 8 = 16 * (ty * ts + ts) - 8` by

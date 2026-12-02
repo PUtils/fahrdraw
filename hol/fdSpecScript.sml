@@ -22,6 +22,7 @@ Datatype:
           (* kind off n a b c d toff tn: the paint for the rectangles, triangles and glyphs after it. Kind 0 solid; 1 linear from
              (a, b) to (c, d); 2 radial about (a, b) of radius c; 3 conic about (a, b) from the angle c, its angles from the table of
              tn + 1 words at toff in the sources. The n stops are two words each at off in the sources. *)
+      | Clip num num num num                      (* x0 y0 x1 y1: the clip after it, the pixels x0 <= x < x1, y0 <= y < y1 *)
 End
 
 (* ---- The format ---- *)
@@ -131,6 +132,13 @@ Definition dcmds_def:
            k :: off :: m :: a :: b :: c :: d :: toff :: tn :: ws =>
              if paint_ok (w2n k) (w2n off) (w2n m) (w2n a) (w2n b) (w2n c) (w2n d) (w2n toff) (w2n tn) then
                OPTION_MAP (CONS (Paint (w2n k) (w2n off) (w2n m) (w2n a) (w2n b) (w2n c) (w2n d) (w2n toff) (w2n tn))) (dcmds n ws)
+             else NONE
+         | _ => NONE)
+      else if op = 8w then
+        (case ws of
+           x0 :: y0 :: x1 :: y1 :: ws =>
+             if w2n x0 <= max_side /\ w2n y0 <= max_side /\ w2n x1 <= max_side /\ w2n y1 <= max_side then
+               OPTION_MAP (CONS (Clip (w2n x0) (w2n y0) (w2n x1) (w2n y1))) (dcmds n ws)
              else NONE
          | _ => NONE)
       else NONE
@@ -328,27 +336,30 @@ Definition fill_def:
     else gcol src (EL 0 g) (EL 1 g) (EL 2 g) (EL 3 g) (EL 4 g) (EL 5 g) (EL 6 g) (EL 7 g) (EL 8 g) px py
 End
 
-(* The pixel, the blend mode and the paint after one command. *)
+(* The pixel, the blend mode, the paint and whether the pixel is in the clip, after one command: a draw changes the pixel only in the
+   clip, and a clip replaces the one before it. *)
 Definition cstep_def:
-  cstep src px py (p, mode, g) (Clear c) = (c, mode, g) /\
-  cstep src px py (p, mode, g) (Blend m) = (p, m, g) /\
-  cstep src px py (p, mode, g) (Paint k off n a b c d toff tn) = (p, mode, [k; off; n; a; b; c; d; toff; tn]) /\
-  cstep src px py (p, mode, g) (Rect x0 y0 x1 y1 c) =
-    (if x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1 then paint mode (fill src g px py c) p else p, mode, g) /\
-  cstep src px py (p, mode, g) (Tri x0 y0 x1 y1 x2 y2 c) =
-    (if covers (int_of_num x0) (int_of_num y0) (int_of_num x1) (int_of_num y1) (int_of_num x2) (int_of_num y2) px py
-       then paint mode (fill src g px py c) p else p, mode, g) /\
-  cstep src px py (p, mode, g) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
-    (if dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
-       paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p, mode, g) /\
-  cstep src px py (p, mode, g) (Glyph off st gx gy gw gh dx dy c) =
-    (if dx <= px /\ px < dx + gw /\ dy <= py /\ py < dy + gh then
-       paint mode (tint (fill src g px py c) (coverage src off st (gx + px - dx) (gy + py - dy))) p else p, mode, g)
+  cstep src px py (p, mode, g, cl) (Clear c) = ((if cl then c else p), mode, g, cl) /\
+  cstep src px py (p, mode, g, cl) (Blend m) = (p, m, g, cl) /\
+  cstep src px py (p, mode, g, cl) (Paint k off n a b c d toff tn) = (p, mode, [k; off; n; a; b; c; d; toff; tn], cl) /\
+  cstep src px py (p, mode, g, cl) (Clip x0 y0 x1 y1) = (p, mode, g, (x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1)) /\
+  cstep src px py (p, mode, g, cl) (Rect x0 y0 x1 y1 c) =
+    ((if cl /\ x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1 then paint mode (fill src g px py c) p else p), mode, g, cl) /\
+  cstep src px py (p, mode, g, cl) (Tri x0 y0 x1 y1 x2 y2 c) =
+    ((if cl /\ covers (int_of_num x0) (int_of_num y0) (int_of_num x1) (int_of_num y1) (int_of_num x2) (int_of_num y2) px py
+        then paint mode (fill src g px py c) p else p), mode, g, cl) /\
+  cstep src px py (p, mode, g, cl) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
+    ((if cl /\ dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
+        paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p), mode, g, cl) /\
+  cstep src px py (p, mode, g, cl) (Glyph off st gx gy gw gh dx dy c) =
+    ((if cl /\ dx <= px /\ px < dx + gw /\ dy <= py /\ py < dy + gh then
+        paint mode (tint (fill src g px py c) (coverage src off st (gx + px - dx) (gy + py - dy))) p else p), mode, g, cl)
 End
 
-(* The pixel (px, py) becomes, from p, under commands cs reading images, atlases and stops from the sources src: replacing, solid. *)
+(* The pixel (px, py) becomes, from p, under commands cs reading images, atlases and stops from the sources src: replacing, solid,
+   the whole image the clip. *)
 Definition pixel_def:
-  pixel src cs px py p = FST (FOLDL (cstep src px py) (p, 0n, REPLICATE 9 0n) cs)
+  pixel src cs px py p = FST (FOLDL (cstep src px py) (p, 0n, REPLICATE 9 0n, T) cs)
 End
 
 (* The image a command buffer draws over img, its images read from the sources src: row by row, width w. *)

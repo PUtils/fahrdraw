@@ -143,8 +143,9 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 5. Gradients. **Done:** the paint command, linear, radial and conic with stops in the sources, in the specification, both
    kernels, the checker, the encoder and the binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`,
    `bins_correct` with paints; the kernel's gradient arithmetic in `fdGrad`), and tested.
-6. Clipping rectangles. **The clip command is built and tested:** the reference, both kernels, the checker, the encoder, the binner
-   and the C ABI. Still to do: the specification and the proofs with it, and the other bindings.
+6. Clipping rectangles. **The clip command is proved and tested:** the specification, both kernels, the checker, the encoder and the
+   binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with clips), and the C ABI,
+   tested. Still to do: the other bindings and the shared vectors.
 
 ## Open
 

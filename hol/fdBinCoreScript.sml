@@ -389,8 +389,13 @@ val ceil_loop = prove(``!r (t : (64, 'ffi) panSem$state) j. cv <> «acc» /\ cv 
   (strip_tac >> qexists_tac `lc` >> simp[Abbr `T1`, panSemTheory.state_component_equality] >> rw[FLOOKUP_UPDATE] >> fs[FLOOKUP_UPDATE]));
 val el4 = prove(``!n a b c d (r : num list). EL (n + 4) (a :: b :: c :: d :: r) = EL n r``,
   rpt gen_tac >> `n + 4 = SUC (SUC (SUC (SUC n)))` by decide_tac >> asm_rewrite_tac [EL, TL]);
+(* A command's words by its opcode: one goal an opcode, then one for the unknown ones. *)
+val by_opcode = let fun go [] = all_tac
+                      | go (k :: ks) = Cases_on [QUOTE ("h = " ^ Int.toString k ^ "w")] >| [asm_simp_tac (srw_ss()) [], asm_simp_tac (srw_ss()) [] >> go ks]
+                in go [1, 2, 3, 4, 5, 6, 7, 8] end;
 val dcmds_len = prove(``!n ws cs. dcmds n ws = SOME cs ==> LENGTH cs = n``,
-  Induct >> rw[fdSpecTheory.dcmds_def] >> BasicProvers.EVERY_CASE_TAC >> fs[] >> rw[] >> res_tac >> simp[]);
+  (Induct >- rw[fdSpecTheory.dcmds_def]) >> simp[fdSpecTheory.dcmds_def] >> Cases >> simp[] >> by_opcode >>
+  rpt (BasicProvers.TOP_CASE_TAC >> simp_tac (srw_ss()) []) >> rpt strip_tac >> rpt BasicProvers.VAR_EQ_TAC >> res_tac >> simp[]);
 val decode_count = prove(``decode wl = SOME (w, h, cs) ==> w2n (EL 2 wl) = LENGTH cs``,
   simp[fdSpecTheory.decode_def] >> BasicProvers.EVERY_CASE_TAC >> rw[] >> imp_res_tac dcmds_len >> simp[]);
 val binsn_def = Define `binsn ts w h cs =

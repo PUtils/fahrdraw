@@ -56,7 +56,7 @@ size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words
 | Piece | What it is |
 |---|---|
 | [`core/fd.pnk`](core/fd.pnk) | The checker and the encoder, in Pancake, with their C entry points; CakeML compiles them |
-| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_paint`, `fd_angle_table`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
+| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_paint`, `fd_angle_table`, `fd_clip`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
 | [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
 | [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
 | [`include/fahrdraw.hpp`](include/fahrdraw.hpp) | The C++ binding, header-only |
@@ -122,6 +122,11 @@ pixel. The linear gradient's projection is divided a bit a step (`divchain`, `li
 square root a bit a step (`sqchain`, `radial_run`), and the conic one's angle interpolates the table (`conic_run`). The stop search
 and the premultiplied mix in 256ths are the specification's (`stops_run`, `grad_run`), and so is the whole fill (`fill_run`). With them,
 `raster_correct`, `tiled_correct`, `check_correct`, `emit_correct` and `bins_correct` cover the paint command.
+
+**Clipping.** The specification carries whether the pixel is inside the clip, and skips every draw, a clear included, when it is not.
+The kernel keeps the same bit in a register (`gst` in [`hol/fdRasterScript.sml`](hol/fdRasterScript.sml)), set by the clip command and
+tested before each draw. `raster_correct`, `tiled_correct`, `check_correct`, `emit_correct` and `bins_correct` cover the clip
+command. The binner lists a clip command in every tile.
 
 Not proved: the few lines of C that lay the buffers out and call the entry points, and the link from Pancake's semantics to the
 compiled object. CakeML's compiler theorem for Pancake (`pan_to_target_compile_semantics`) is about a whole program run from `main`;
