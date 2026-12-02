@@ -3,7 +3,7 @@ of the kernel: it is what the kernel is tested against, and what the HOL specifi
 
 import math
 
-from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, OVER, BILINEAR, SUB, SOLID, LINEAR, RADIAL, TURN, check
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, CLIP, OVER, BILINEAR, SUB, SOLID, LINEAR, RADIAL, TURN, check
 
 
 def over(s, d):
@@ -154,15 +154,20 @@ def paint_colour(src, g, px, py):
 
 
 def pixel(cmds, px, py, p, src=()):
-    mode, g = 0, None
+    mode, g, inclip = 0, None, True
     for c in cmds:
         op = c[0]
-        if op == CLEAR:
-            p = c[1]
+        if op == CLIP:
+            x0, y0, x1, y1 = c[1:]
+            inclip = x0 <= px < x1 and y0 <= py < y1
         elif op == BLEND:
             mode = c[1]
         elif op == PAINT:
             g = None if c[1] == SOLID else c[1:]
+        elif not inclip:
+            pass
+        elif op == CLEAR:
+            p = c[1]
         else:
             fill = lambda col: col if g is None else paint_colour(src, g, px, py)
             if op == RECT:

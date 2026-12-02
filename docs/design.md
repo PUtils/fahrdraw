@@ -39,6 +39,7 @@ A command buffer is FahrGPU words, the same in every language:
 | `5, off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity` | An image: the `iw` x `ih` pixels at word `off` of the sources buffer, row `y` at `off + y * stride`; its source rect `sx0 <= x < sx1`, `sy0 <= y < sy1` drawn over the pixels `dx0 <= x < dx1`, `dy0 <= y < dy1` |
 | `6, off, stride, gx, gy, gw, gh, dx, dy, colour` | A glyph: the `gw` x `gh` coverage rect at `gx`, `gy` of the atlas at word `off` of the sources buffer, drawn 1:1 over the pixels `dx <= x < dx + gw`, `dy <= y < dy + gh` in `colour` scaled by the coverage |
 | `7, kind, off, n, a, b, c, d, toff, tn` | The paint for the rectangles, triangles and glyphs after it: 0 solid (each its own colour again, every other field 0), 1 linear from `a`, `b` to `c`, `d`, 2 radial about `a`, `b` of radius `c`, 3 conic about `a`, `b` from the angle `c`, its angles from the table of `tn + 1` words at `toff` of the sources; the `n` stops at word `off` of the sources |
+| `8, x0, y0, x1, y1` | The clip for the commands after it: only the pixels `x0 <= x < x1`, `y0 <= y < y1` change. Pixel coordinates, at most 2048 |
 
 **Images** live in a sources buffer of premultiplied words, bound to the dispatch beside the command buffer and uploaded once, so a
 frame's commands stay small. A destination pixel's centre maps into the source rect in 1/256 source pixels; nearest takes the pixel
@@ -67,8 +68,11 @@ the two are mixed channel by channel in 256ths, rounded to nearest, so the paint
 pairs in a loop of the dispatch's second bound, `FD_STOP_BOUND`. The checker refuses a paint whose stops or table reach past the
 sources.
 
-Later: clipping rectangles. A
-command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
+**Clipping** is one rectangle of whole pixels. A clip command replaces the clip before it, and at the start the clip is the whole
+image, so `8, 0, 0, W, H` takes it away. Every draw after it, a clear too, changes only the pixels `x0 <= x < x1`, `y0 <= y < y1`; an
+empty or inverted rectangle leaves none. The blend mode and the paint are set whatever the clip is.
+
+A command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
 dispatch, so the kernel never sees one.
 
 ## The kernel
@@ -139,6 +143,8 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 5. Gradients. **Done:** the paint command, linear, radial and conic with stops in the sources, in the specification, both
    kernels, the checker, the encoder and the binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`,
    `bins_correct` with paints; the kernel's gradient arithmetic in `fdGrad`), and tested.
+6. Clipping rectangles. **The clip command is built and tested:** the reference, both kernels, the checker, the encoder, the binner
+   and the C ABI. Still to do: the specification and the proofs with it, and the other bindings.
 
 ## Open
 

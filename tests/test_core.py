@@ -8,10 +8,11 @@ from test_raster import scene  # noqa: E402
 from test_image import iscene, image_cmd  # noqa: E402
 from test_glyph import gscene, glyph_cmd  # noqa: E402
 import test_gradient  # noqa: E402
+import test_clip  # noqa: E402
 
 BIN = os.path.join(os.path.dirname(__file__), '..', 'build', 'fdcore_test')
 REASON = {'header': 1, 'size': 2, 'colour not premultiplied': 4, 'rectangle': 5, 'triangle': 6, 'blend mode': 7, 'trailing words': 8,
-          'image': 12, 'sources': 13, 'glyph': 14, 'paint': 15}
+          'image': 12, 'sources': 13, 'glyph': 14, 'paint': 15, 'clip': 16}
 
 def code(words, ilen):
     try:
@@ -26,7 +27,7 @@ def mutate(r, words):
     k = r.randrange(8)
     if k == 0 and words: words.pop(r.randrange(len(words)))
     elif k == 1: words.insert(r.randrange(len(words) + 1), r.getrandbits(32))
-    elif k == 2 and words: words[r.randrange(len(words))] = r.choice([0, 1, 2, 3, 4, 5, 6, 7, 9, 64, 256, 2048, 2049, 8192, 32767, 32768, 65536, 0xFFFFFFFF, r.getrandbits(32)])
+    elif k == 2 and words: words[r.randrange(len(words))] = r.choice([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 64, 256, 2048, 2049, 8192, 32767, 32768, 65536, 0xFFFFFFFF, r.getrandbits(32)])
     elif k == 3 and len(words) > 2: words[2] = r.choice([0, words[2] + 1, max(words[2] - 1, 0), 0xFFFFFFFF])
     elif k == 4: words = words[:r.randrange(len(words) + 1)]
     elif k == 5 and len(words) > 4: words[r.choice([3, 4])] = r.choice([0, 1, 2048, 2049, 0xFFFFFFFF])
@@ -46,6 +47,7 @@ def op_answer(cmd, used, cap):
     if op == 'glyph' and not C.glyph_fits(args, 0xFFFFFFFF): return 13
     if op == 'paint' and not C.paint_ok(args): return 15
     if op == 'paint' and not C.paint_fits(args, 0xFFFFFFFF): return 13
+    if op == 'clip' and not all(0 <= v <= C.MAX_SIDE for v in args): return 16
     if used + 1 + len(args) > cap: return 9
     return 0
 
@@ -60,12 +62,15 @@ def main():
         k = r.random()
         if k < 0.4: words, ilen = scene(r)[0], r.choice([0, 1, 100])
         else:
-            words, _img, src = iscene(r) if k < 0.6 else gscene(r) if k < 0.8 else test_gradient.gscene(r)
+            if k < 0.9: words, _img, src = iscene(r) if k < 0.55 else gscene(r) if k < 0.7 else test_gradient.gscene(r)
+            else:
+                w, h, cmds, _img, src = test_clip.cscene(r)
+                words = C.encode(w, h, cmds)
             ilen = r.choice([len(src), len(src), r.randrange(len(src)), 0xFFFFFFFF])
         if r.random() < 0.7: words = mutate(r, words)
         lines.append('check %d %d %s' % (ilen, len(words), ' '.join(map(str, words))))
         wants.append(('check', code(words, ilen)))
-    ops = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5, 'glyph': 6, 'paint': 7}
+    ops = {'clear': 1, 'rect': 2, 'tri': 3, 'blend': 4, 'image': 5, 'glyph': 6, 'paint': 7, 'clip': 8}
     for _ in range(a.count):
         w, h = r.choice([0, 1, r.randrange(1, 64), 2048, 2049]), r.choice([0, 1, r.randrange(1, 64), 2048, 2049])
         cap = r.choice([4, 5, 7, r.randrange(5, 60), 1000])
@@ -90,6 +95,7 @@ def main():
                 if r.random() < 0.4: c[r.randrange(1, 10)] = r.choice([0, 1, 2, 3, 4, 63, 64, 65, 256, 257, 32767, 32768, 65535, 65536,
                                                                       0xFFFFFFFF, r.getrandbits(32)])
                 cmds.append(tuple(c))
+            elif k < 0.97: cmds.append(('clip',) + tuple(r.choice([0, 2047, 2048, 2049, 0xFFFFFFFF, r.randrange(70)]) for _ in range(4)))
             else: cmds.append(('blend', r.choice([0, 1, 2, r.getrandbits(32)])))
         lines.append('encode %d %d %d %s' % (w, h, cap, ' ; '.join(' '.join(map(str, (ops[c[0]],) + c[1:])) for c in cmds)))
         # The reference: begin, then each command the encoder takes.

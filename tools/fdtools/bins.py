@@ -2,7 +2,8 @@
 
 A tile is T x T pixels, T from 1 to MAX_SIDE; the image's tiles are tw = ceil(W / T) across and th = ceil(H / T) down, numbered row by
 row. A command can touch a tile when:
-  clear, blend   always (a blend changes the mode every later command paints with);
+  clear, blend, paint, clip
+                 always (each sets state every later command draws with: a mode, a paint, a clip);
   rectangle      its pixels x0 <= x < x1, y0 <= y < y1 meet the tile's;
   image          its destination rect's pixels meet the tile's, as a rectangle's;
   triangle       its bounding box, in 1/16 pixel, meets the tile's pixel centres, 16 x + 8 for the tile's pixels x, and the same in y.
@@ -13,13 +14,13 @@ The bins buffer, 32-bit words:
   off[0] ... off[tw*th]   where each tile's list starts, as an index into this buffer; tile t's list is words off[t] to off[t+1]
   the lists               each entry the word offset in the command buffer of a command that can touch the tile, in command order
 """
-from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, SIZE, MAX_SIDE, check
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, CLIP, SIZE, MAX_SIDE, check
 
 HEAD = 4
 
 
 def touches(T, tx, ty, op, args):
-    if op in (CLEAR, BLEND, PAINT): return True
+    if op in (CLEAR, BLEND, PAINT, CLIP): return True
     lo_x, hi_x, lo_y, hi_y = tx * T, (tx + 1) * T, ty * T, (ty + 1) * T      # the tile's pixels: lo <= x < hi
     if op in (RECT, IMAGE):
         x0, y0, x1, y1 = args[:4] if op == RECT else args[4:8]

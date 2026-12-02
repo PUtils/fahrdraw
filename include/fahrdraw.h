@@ -38,7 +38,8 @@ enum {
     FD_E_IMAGE = 12,       /* an image out of range: its size, stride, rects, filter or opacity */
     FD_E_SOURCES = 13,     /* an image, glyph, gradient's stops or angle table reaching past the end of the sources fd_check was given */
     FD_E_GLYPH = 14,       /* a glyph out of range: its stride, rect or position */
-    FD_E_PAINT = 15        /* a paint out of range: its kind, stops, points, radius, start angle or table, or a field it does not use not 0 */
+    FD_E_PAINT = 15,       /* a paint out of range: its kind, stops, points, radius, start angle or table, or a field it does not use not 0 */
+    FD_E_CLIP = 16         /* a clip coordinate more than FD_MAX_SIDE */
 };
 
 #define FD_MAX_SIDE 2048     /* pixels a side */
@@ -96,6 +97,10 @@ int fd_glyph(fd_buf *b, uint32_t off, uint32_t stride, uint32_t gx, uint32_t gy,
    carry on, between two stops the two are mixed in premultiplied colour. Fields a kind does not use are 0. */
 int fd_paint(fd_buf *b, uint32_t kind, uint32_t off, uint32_t n, uint32_t a, uint32_t bb, uint32_t c, uint32_t d, uint32_t toff,
              uint32_t tn);
+/* The clip for the commands after it, fd_clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
+   before it; at the start the clip is the whole image, so fd_clip(b, 0, 0, width, height) takes it away. An empty or inverted
+   rectangle leaves nothing to draw on. */
+int fd_clip(fd_buf *b, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
 /* The standard angle table of steps 64 or 256 (steps + 1 words, *n), to put in the sources for FD_CONIC; NULL for other steps. Both
    cost the kernel the same per pixel; the larger is closer to the true angle. */
 const uint32_t *fd_angle_table(uint32_t steps, size_t *n);

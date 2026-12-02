@@ -65,7 +65,7 @@ def raster(named=False):
     paint = iff(b(EQ, R['mode'], c(0)), set_('p', R['col']), seq(*over))
 
     # ---- The paint: a gradient's colour at the pixel, for the rectangles, triangles and glyphs while one is set ----
-    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb gw').split():
+    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb gw clp').split():
         R.num(n)
     def clamp(x):                              # each colour channel of register x above alpha read as alpha
         return seq(set_('c3', b(SHR, R[x], c(24))),
@@ -203,27 +203,35 @@ def raster(named=False):
     clear = seq(arg('col', 1), set_('p', R['col']), set_('pc', b(ADD, R['pc'], c(2))))
     blend = seq(arg('mode', 1), set_('pc', b(ADD, R['pc'], c(2))))
 
+    # The clip: clp is 1 while the pixel is in the clip rectangle, 0 outside it; a draw outside it only moves on to the next command.
+    clip = seq(arg('x0', 1), arg('y0', 2), arg('x1', 3), arg('y1', 4),
+               set_('clp', b(AND, b(AND, b(ULE, R['x0'], R['px']), b(ULT, R['px'], R['x1'])),
+                                  b(AND, b(ULE, R['y0'], R['py']), b(ULT, R['py'], R['y1'])))),
+               set_('pc', b(ADD, R['pc'], c(5))))
+    def clipped(draw, size): return iff(b(NE, R['clp'], c(0)), draw, set_('pc', b(ADD, R['pc'], c(size))))
+
     step = seq(load('op', CMDS, R['pc']),
-               iff(b(EQ, R['op'], c(1)), clear,
-                   iff(b(EQ, R['op'], c(2)), rect,
-                       iff(b(EQ, R['op'], c(3)), tri,
+               iff(b(EQ, R['op'], c(1)), clipped(clear, 2),
+                   iff(b(EQ, R['op'], c(2)), clipped(rect, 6),
+                       iff(b(EQ, R['op'], c(3)), clipped(tri, 8),
                            iff(b(EQ, R['op'], c(4)), blend,
-                               iff(b(EQ, R['op'], c(5)), image,
-                                   iff(b(EQ, R['op'], c(6)), glyph,
-                                       iff(b(EQ, R['op'], c(7)), paintcmd))))))))
+                               iff(b(EQ, R['op'], c(5)), clipped(image, 15),
+                                   iff(b(EQ, R['op'], c(6)), clipped(glyph, 10),
+                                       iff(b(EQ, R['op'], c(7)), paintcmd,
+                                           iff(b(EQ, R['op'], c(8)), clip)))))))))
 
     parts.update(clampcol=clampcol, clampca=clampca, clampcb=clampcb, lerp=lerp, stopa=stopa, stopb=stopb)
     parts.update(divstep=divstep, sqstep=sqstep, linear=linear, radial=radial, conic=conic, stopstep=stopstep, stops=stops,
                  grad=grad, fill=fill, paintcmd=paintcmd)
     parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
-                 shade=shade, image=image, tint=tint, glyph=glyph, step=step)
+                 shade=shade, image=image, tint=tint, glyph=glyph, clip=clip, step=step)
     body = seq(set_('t', ('GlobalId',)),
                load('w', CMDS, c(3)), load('h', CMDS, c(4)),
                iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
                    set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
                    set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
                    load('p', IMAGE, R['t']),
-                   set_('mode', c(0)), set_('pk', c(0)), set_('pc', c(5)),
+                   set_('mode', c(0)), set_('pk', c(0)), set_('clp', c(1)), set_('pc', c(5)),
                    ('Loop', R.num('i'), 0, step),
                    ('Store', IMAGE, R['t'], R['p']))))
     if named: return body, parts, dict(R.n)
@@ -248,7 +256,7 @@ def tiled(named=False):
                    set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
                    set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
                    load('p', IMAGE, R['t']),
-                   set_('mode', c(0)), set_('pk', c(0)),
+                   set_('mode', c(0)), set_('pk', c(0)), set_('clp', c(1)),
                    load('ts', BINS, c(0)), load('tw', BINS, c(1)),
                    set_('tile', b(ADD, b(MUL, b(UDIV, R['py'], R['ts']), R['tw']), b(UDIV, R['px'], R['ts']))),
                    load('lo', BINS, b(ADD, R['tile'], c(4))), load('hi', BINS, b(ADD, R['tile'], c(5))),
@@ -321,7 +329,7 @@ def hol_s(s, ind=0, names=()):
 
 
 ORDER = ['over', 'paint', 'divstep', 'sqstep', 'linear', 'radial', 'conic', 'clampcol', 'clampca', 'clampcb', 'lerp', 'stopa', 'stopb', 'stopstep', 'stops', 'grad', 'fill', 'paintcmd', 'clear', 'blend',
-         'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'step']
+         'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'clip', 'step']
 
 
 def hol_theory():

@@ -19,6 +19,8 @@ A command buffer is:  MAGIC, VERSION, count, width, height,  then count commands
                                       about (a, b) of radius c, 3 conic about (a, b) from the angle c (1/65536 turns, clockwise from
                                       +x), its angles from the table of tn + 1 words at toff (tn 64 or 256); points in 1/16 pixel.
                                       Its n stops are 2 words each at off in the sources: a position 0..65536 and a colour
+    8 x0 y0 x1 y1                     the clip for the commands after it, pixel coordinates: only x0 <= x < x1, y0 <= y < y1 change;
+                                      it replaces the clip before it, and at the start the clip is the whole image
 
 The width and height are in the header because a FahrGPU kernel cannot read a dispatch's bounds; the only bound is count, which drives
 the kernel's loop. The checker's limits keep every value the kernel computes inside 32 bits, so the kernel and the specification agree.
@@ -31,8 +33,8 @@ MAX_SIDE = 2048             # pixels; so every fixed-point coordinate is below 2
 SUB = 16                    # fixed-point steps per pixel
 MAX_FIXED = MAX_SIDE * SUB  # vertices are 0 <= v < MAX_FIXED
 
-CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT = 1, 2, 3, 4, 5, 6, 7
-SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15, GLYPH: 10, PAINT: 10}
+CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, CLIP = 1, 2, 3, 4, 5, 6, 7, 8
+SIZE = {CLEAR: 2, RECT: 6, TRI: 8, BLEND: 2, IMAGE: 15, GLYPH: 10, PAINT: 10, CLIP: 5}
 MAX_ATLAS_ROWS = 65536      # a glyph's rows lie in the atlas's first MAX_ATLAS_ROWS rows
 REPLACE, OVER = 0, 1
 NEAREST, BILINEAR = 0, 1
@@ -55,8 +57,8 @@ def premultiplied(c):
 def encode(width, height, cmds):
     """cmds: tuples ('clear', colour), ('rect', x0, y0, x1, y1, colour), ('tri', x0, y0, x1, y1, x2, y2, colour), ('blend', mode),
     ('image', off, iw, ih, stride, dx0, dy0, dx1, dy1, sx0, sy0, sx1, sy1, filter, opacity),
-    ('glyph', off, stride, gx, gy, gw, gh, dx, dy, colour), ('paint', kind, off, n, a, b, c, d, toff, tn)."""
-    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE, 'glyph': GLYPH, 'paint': PAINT}
+    ('glyph', off, stride, gx, gy, gw, gh, dx, dy, colour), ('paint', kind, off, n, a, b, c, d, toff, tn), ('clip', x0, y0, x1, y1)."""
+    ops = {'clear': CLEAR, 'rect': RECT, 'tri': TRI, 'blend': BLEND, 'image': IMAGE, 'glyph': GLYPH, 'paint': PAINT, 'clip': CLIP}
     words = [MAGIC, VERSION, len(cmds), width, height]
     for c in cmds:
         words += [ops[c[0]]] + list(c[1:])
@@ -135,6 +137,8 @@ def check(words, ilen=0):
             raise Refused('colour not premultiplied')
         if op == RECT and not all(0 <= v <= MAX_SIDE for v in args[:4]):
             raise Refused('rectangle')
+        if op == CLIP and not all(0 <= v <= MAX_SIDE for v in args):
+            raise Refused('clip')
         if op == TRI and not all(0 <= v < MAX_FIXED for v in args[:6]):
             raise Refused('triangle')
         if op == BLEND and args[0] not in (REPLACE, OVER):
