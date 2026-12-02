@@ -14,6 +14,7 @@ import os
 
 ABI_VERSION = 2
 REPLACE, OVER = 0, 1
+UNION, EVENODD = 0, 1
 MAX_SIDE, SUB, MAX_FIXED = 2048, 16, 32768
 SOLID, LINEAR, RADIAL, CONIC = 0, 1, 2, 3
 MAX_STOPS, TURN = 256, 65536  # a gradient's positions and a conic's angles run 0..TURN
@@ -21,7 +22,7 @@ STOP_BOUND = MAX_STOPS - 1    # the kernels' second dispatch bound
 REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
            6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer',
            10: 'library state', 11: 'argument', 12: 'image out of range', 13: 'image, glyph, stops or angle table past the sources',
-           14: 'glyph out of range', 15: 'paint out of range', 16: 'clip out of range'}
+           14: 'glyph out of range', 15: 'paint out of range', 16: 'clip out of range', 17: 'shape rule'}
 
 
 class FdError(Exception):
@@ -54,6 +55,8 @@ _lib.fd_image.argtypes = [_p] + [_u32] * 14
 _lib.fd_glyph.argtypes = [_p] + [_u32] * 9
 _lib.fd_paint.argtypes = [_p] + [_u32] * 9
 _lib.fd_clip.argtypes = [_p] + [_u32] * 4
+_lib.fd_cover.argtypes = [_p] + [_u32] * 7
+_lib.fd_shape.argtypes = [_p, _u32]
 _lib.fd_angle_table.argtypes = [_u32, ctypes.POINTER(ctypes.c_size_t)]
 _lib.fd_angle_table.restype = ctypes.POINTER(_u32)
 
@@ -130,6 +133,16 @@ class Buffer:
         """The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
         before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on."""
         _ok(_lib.fd_clip(self._b, x0, y0, x1, y1))
+
+    def cover(self, rule, x0, y0, x1, y1, x2, y2):
+        """A triangle added to the shape, at 16 samples a pixel: its samples join the shape's (UNION) or are flipped in it (EVENODD,
+        so the triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside)."""
+        _ok(_lib.fd_cover(self._b, rule, x0, y0, x1, y1, x2, y2))
+
+    def shape(self, colour):
+        """The shape painted with smooth edges, each pixel by the share of its samples covered, in the colour or the paint; then
+        emptied."""
+        _ok(_lib.fd_shape(self._b, colour))
 
     def text(self, font, s, x, y, colour):
         """s (str or UTF-8 bytes) laid out from the pen at (x, y) on the baseline in a Font, one glyph command a visible glyph;

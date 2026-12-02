@@ -40,6 +40,8 @@ A command buffer is FahrGPU words, the same in every language:
 | `6, off, stride, gx, gy, gw, gh, dx, dy, colour` | A glyph: the `gw` x `gh` coverage rect at `gx`, `gy` of the atlas at word `off` of the sources buffer, drawn 1:1 over the pixels `dx <= x < dx + gw`, `dy <= y < dy + gh` in `colour` scaled by the coverage |
 | `7, kind, off, n, a, b, c, d, toff, tn` | The paint for the rectangles, triangles and glyphs after it: 0 solid (each its own colour again, every other field 0), 1 linear from `a`, `b` to `c`, `d`, 2 radial about `a`, `b` of radius `c`, 3 conic about `a`, `b` from the angle `c`, its angles from the table of `tn + 1` words at `toff` of the sources; the `n` stops at word `off` of the sources |
 | `8, x0, y0, x1, y1` | The clip for the commands after it: only the pixels `x0 <= x < x1`, `y0 <= y < y1` change. Pixel coordinates, at most 2048 |
+| `9, rule, x0, y0, x1, y1, x2, y2` | A triangle, vertices as `3`'s, added to the shape: the samples it covers join the shape's (rule 0, union) or are flipped in it (rule 1, even-odd) |
+| `10, colour` | The shape painted with smooth edges in `colour`, then emptied |
 
 **Images** live in a sources buffer of premultiplied words, bound to the dispatch beside the command buffer and uploaded once, so a
 frame's commands stay small. A destination pixel's centre maps into the source rect in 1/256 source pixels; nearest takes the pixel
@@ -71,6 +73,18 @@ sources.
 **Clipping** is one rectangle of whole pixels. A clip command replaces the clip before it, and at the start the clip is the whole
 image, so `8, 0, 0, W, H` takes it away. Every draw after it, a clear too, changes only the pixels `x0 <= x < x1`, `y0 <= y < y1`; an
 empty or inverted rectangle leaves none. The blend mode and the paint are set whatever the clip is.
+
+**Antialiasing** is by shapes. A pixel has 16 sample points on the 1/16-pixel grid, one in every column and every row of it, so a
+nearly flat edge has 16 steps of coverage, and the edge tests at them are as exact as at a pixel's centre. A cover command adds a
+triangle to the shape, sample by sample, with the top-left rule; a shape command paints each pixel once, its colour or the paint with
+every channel scaled by the samples covered, `(c * n + 8) / 16`, rounded down, in the current blend mode, and empties the shape.
+Triangles that meet inside a shape leave no seam, since each sample on the edge they share is in exactly one of them; two shapes that
+meet are blended one after the other, and can show one. Under the even-odd rule the fan of triangles from a polygon's first vertex
+gives its even-odd inside, whether it is convex or crosses itself, so a filled outline needs no triangulation. The clip applies when
+the shape is painted, not when a triangle is added. A pixel with no sample covered is left alone in either mode; in replace mode one
+partly covered is replaced by the scaled colour. A shape never painted draws nothing. The triangle command `3` stays as it is, decided
+at pixel centres. In the kernel a shape is one register, a bit a sample, and a triangle is skipped when its bounding box or one of
+its edges leaves all of the pixel's samples out; the binner lists a cover command in every tile its bounding box meets.
 
 A command the kernel does not know, or a buffer whose count does not match its words, is refused by the encoder's checker before any
 dispatch, so the kernel never sees one.
@@ -146,10 +160,11 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 6. Clipping rectangles. **Done:** the clip command, one rectangle of whole pixels, in the specification, both kernels, the
    checker, the encoder and the binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`,
    `bins_correct` with clips), and tested; the C ABI and every binding have it.
+7. Antialiasing. **The shape commands are built and tested:** the reference, both kernels, the checker, the encoder, the binner, the
+   C ABI and the Python binding. Still to do: the specification and the proofs with them, and the other bindings.
 
 ## Open
 
-- **Antialiasing** without giving up exactness: a fixed grid of samples per pixel, counted in integers, costs a factor of the grid.
 - **sRGB:** blending in sRGB bytes is cheap and what most 2D libraries do; linear light needs a table, exactly specified.
 - **Speed on the interpreter.** One thread per pixel over every command is slow for big scenes on the CPU; the tiled kernel is about
   50 times faster on the test scenes.

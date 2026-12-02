@@ -38,14 +38,15 @@ int main(void) {
                 while (*p == ' ' || *p == ';') p++;
                 if (*p == '\n' || *p == 0) break;
                 uint32_t op = (uint32_t)strtoul(p, &p, 10), a[14] = {0};
-                int na = op == 1 || op == 4 ? 1 : op == 2 ? 5 : op == 3 ? 7 : op == 5 ? 14 : op == 6 || op == 7 ? 9 : op == 8 ? 4 : 0;
+                int na = op == 1 || op == 4 ? 1 : op == 2 ? 5 : op == 3 ? 7 : op == 5 ? 14 : op == 6 || op == 7 ? 9 : op == 8 ? 4 : op == 9 ? 7 : op == 10 ? 1 : 0;
                 for (int i = 0; i < na; i++) a[i] = (uint32_t)strtoul(p, &p, 10);
                 int q = op == 1 ? fd_clear(b, a[0]) : op == 2 ? fd_rect(b, a[0], a[1], a[2], a[3], a[4])
                       : op == 3 ? fd_tri(b, a[0], a[1], a[2], a[3], a[4], a[5], a[6]) : op == 4 ? fd_blend(b, a[0])
                       : op == 5 ? fd_image(b, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13])
                       : op == 6 ? fd_glyph(b, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
                       : op == 7 ? fd_paint(b, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
-                      : op == 8 ? fd_clip(b, a[0], a[1], a[2], a[3]) : -1;
+                      : op == 8 ? fd_clip(b, a[0], a[1], a[2], a[3])
+                      : op == 9 ? fd_cover(b, a[0], a[1], a[2], a[3], a[4], a[5], a[6]) : op == 10 ? fd_shape(b, a[0]) : -1;
                 printf(" %d", q);
             }
             size_t n;

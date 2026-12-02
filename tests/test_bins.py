@@ -12,6 +12,7 @@ from fdtools import bins as B, commands as C, interp, kernel, reference  # noqa:
 from test_raster import scene  # noqa: E402
 from test_image import iscene  # noqa: E402
 from test_glyph import gscene  # noqa: E402
+import test_gradient, test_clip, test_shape  # noqa: E402,E401
 
 def main():
     ap = argparse.ArgumentParser()
@@ -23,9 +24,13 @@ def main():
     bad, binnings, jobs, wants = 0, 0, [], []
     for _ in range(a.count):
         k = r.random()
-        if k < 0.4: (words, img), src = scene(r), [0]
-        elif k < 0.7: words, img, src = iscene(r)
-        else: words, img, src = gscene(r)
+        if k < 0.25: (words, img), src = scene(r), [0]
+        elif k < 0.4: words, img, src = iscene(r)
+        elif k < 0.55: words, img, src = gscene(r)
+        elif k < 0.65: words, img, src = test_gradient.gscene(r)
+        else:
+            w, h, cmds, img, src = test_clip.cscene(r) if k < 0.75 else test_shape.sscene(r)
+            words = C.encode(w, h, cmds)
         w, h, cmds = C.check(words, len(src))
         b = fahrdraw.Buffer(w, h, len(words))
         for c in cmds:
@@ -35,7 +40,11 @@ def main():
             elif op == C.TRI: b.tri(*c[1:])
             elif op == C.IMAGE: b.image(*c[1:])
             elif op == C.GLYPH: b.glyph(*c[1:])
-            else: b.blend(c[1])
+            elif op == C.BLEND: b.blend(c[1])
+            elif op == C.PAINT: b.paint(*c[1:])
+            elif op == C.CLIP: b.clip(*c[1:])
+            elif op == C.COVER: b.cover(*c[1:])
+            else: b.shape(c[1])
         for T in (1, 2, 3, 5, 8, 16, 2048, r.randrange(1, 40)):
             got, longest = b.bins(T)
             want = B.bins(words, T, len(src))

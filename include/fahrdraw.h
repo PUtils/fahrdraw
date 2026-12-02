@@ -39,7 +39,8 @@ enum {
     FD_E_SOURCES = 13,     /* an image, glyph, gradient's stops or angle table reaching past the end of the sources fd_check was given */
     FD_E_GLYPH = 14,       /* a glyph out of range: its stride, rect or position */
     FD_E_PAINT = 15,       /* a paint out of range: its kind, stops, points, radius, start angle or table, or a field it does not use not 0 */
-    FD_E_CLIP = 16         /* a clip coordinate more than FD_MAX_SIDE */
+    FD_E_CLIP = 16,        /* a clip coordinate more than FD_MAX_SIDE */
+    FD_E_SHAPE = 17        /* a shape's rule other than FD_UNION or FD_EVENODD */
 };
 
 #define FD_MAX_SIDE 2048     /* pixels a side */
@@ -47,6 +48,8 @@ enum {
 #define FD_MAX_FIXED 32768   /* vertices are 0 <= v < FD_MAX_FIXED, in 1/16 pixel */
 #define FD_REPLACE 0
 #define FD_OVER 1
+#define FD_UNION 0           /* fd_cover's rules */
+#define FD_EVENODD 1
 #define FD_NEAREST 0
 #define FD_BILINEAR 1
 #define FD_SOLID 0
@@ -101,6 +104,13 @@ int fd_paint(fd_buf *b, uint32_t kind, uint32_t off, uint32_t n, uint32_t a, uin
    before it; at the start the clip is the whole image, so fd_clip(b, 0, 0, width, height) takes it away. An empty or inverted
    rectangle leaves nothing to draw on. */
 int fd_clip(fd_buf *b, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
+/* Smooth edges: a shape is the triangles fd_cover adds, sampled at 16 points a pixel, and fd_shape paints it once, so triangles that
+   meet leave no seam between them. With FD_UNION a triangle's samples join the shape; with FD_EVENODD they are flipped in it, so the
+   triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside. Vertices as fd_tri's. fd_shape paints each pixel
+   in the colour, or the paint, scaled by the share of its samples covered, in the blend mode and the clip, and empties the shape; a
+   shape never painted draws nothing. */
+int fd_cover(fd_buf *b, uint32_t rule, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2);
+int fd_shape(fd_buf *b, uint32_t colour);
 /* The standard angle table of steps 64 or 256 (steps + 1 words, *n), to put in the sources for FD_CONIC; NULL for other steps. Both
    cost the kernel the same per pixel; the larger is closer to the true angle. */
 const uint32_t *fd_angle_table(uint32_t steps, size_t *n);

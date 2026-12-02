@@ -20,7 +20,8 @@ fun mx3(1 x, 1 y, 1 z) {
 }
 
 // Whether the command at cell a, opcode op, can touch the tile of pixels lx <= x < hx, ly <= y < hy: 1 or 0. A clear or a blend
-// always can; a rectangle, an image or a glyph when the pixels it draws over meet the tile's; a triangle when its bounding box meets the tile's pixel centres.
+// always can; a rectangle, an image or a glyph when the pixels it draws over meet the tile's; a triangle when its bounding box meets the tile's pixel
+// centres, or, added to a shape, the tile's pixels.
 fun tch(1 a, 1 op, 1 lx, 1 hx, 1 ly, 1 hy) {
   if (op == 2) {
     if (hx <=+ (lds 1 (a + 8))) { return 0; }
@@ -52,6 +53,17 @@ fun tch(1 a, 1 op, 1 lx, 1 hx, 1 ly, 1 hy) {
     if (((hy << 4) - 8) <+ mny) { return 0; }
     var 1 mxy = mx3(lds 1 (a + 16), lds 1 (a + 32), lds 1 (a + 48));
     if (mxy <+ ((ly << 4) + 8)) { return 0; }
+    return 1;
+  }
+  if (op == 9) {
+    var 1 mnx = mn3(lds 1 (a + 16), lds 1 (a + 32), lds 1 (a + 48));
+    if ((hx << 4) <=+ mnx) { return 0; }
+    var 1 mxx = mx3(lds 1 (a + 16), lds 1 (a + 32), lds 1 (a + 48));
+    if (mxx <+ (lx << 4)) { return 0; }
+    var 1 mny = mn3(lds 1 (a + 24), lds 1 (a + 40), lds 1 (a + 56));
+    if ((hy << 4) <=+ mny) { return 0; }
+    var 1 mxy = mx3(lds 1 (a + 24), lds 1 (a + 40), lds 1 (a + 56));
+    if (mxy <+ (ly << 4)) { return 0; }
     return 1;
   }
   return 1;

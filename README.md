@@ -56,7 +56,7 @@ size_t kn; const uint32_t *k = fd_kernel(&kn);      /* the raster kernel's words
 | Piece | What it is |
 |---|---|
 | [`core/fd.pnk`](core/fd.pnk) | The checker and the encoder, in Pancake, with their C entry points; CakeML compiles them |
-| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_paint`, `fd_angle_table`, `fd_clip`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
+| [`include/fahrdraw.h`](include/fahrdraw.h) | The flat C99 ABI: `fd_begin`, `fd_clear`, `fd_rect`, `fd_tri`, `fd_image`, `fd_glyph`, `fd_text`, `fd_paint`, `fd_angle_table`, `fd_clip`, `fd_cover`, `fd_shape`, `fd_blend`, `fd_words`, `fd_check`, `fd_kernel`, `fd_rgba`, and an ABI version (2) |
 | [`src/fahrdraw.c`](src/fahrdraw.c) | The C side: sets CakeML's runtime up and lays buffers out in the Pancake program's memory; it decides nothing |
 | [`src/fd_kernel.c`](src/fd_kernel.c) | The kernel's words, written from `kernel/raster.fgk` |
 | [`include/fahrdraw.hpp`](include/fahrdraw.hpp) | The C++ binding, header-only |
@@ -166,12 +166,18 @@ it says nothing about an `export fun` called from C after `main` has returned, w
   or not, hard edges, colours premultiplied or not, positions past a turn), the standard angle tables and random ones, points near,
   far and on the pixels, set and reset between rectangles, triangles, glyphs and images under both blend modes, through both kernels:
   300 scenes, every pixel the reference's; the checker refuses bad paint fields and stops or tables past the sources.
+- **Clipping:** [`tests/test_clip.py`](tests/test_clip.py) sets and replaces clips between every other command, empty, inverted and
+  one-pixel ones included, through both kernels: 300 scenes, every pixel the reference's, and the reference checked against drawing
+  each pixel with only the draws its clips let through.
+- **Shapes:** [`tests/test_shape.py`](tests/test_shape.py) adds triangles and polygon fans by both rules, paints them in colours and
+  gradients under both blend modes and any clip, or never, through both kernels: 300 scenes, every pixel the reference's. The
+  reference's even-odd fans are checked against counting crossings from each sample, and discs cut into triangles for seams.
 - **The checker** refuses a short header, a wrong magic or count, sizes out of range, colours not premultiplied, an unknown command,
   and coordinates out of range.
 
 ## What it is
 
-A program builds a list of draw commands (clear, rectangles, triangles, images, glyphs, gradient paints, blending) in a language-neutral command buffer.
+A program builds a list of draw commands (clear, rectangles, triangles, smooth-edged shapes, images, glyphs, gradient paints, clipping, blending) in a language-neutral command buffer.
 fahrdraw's kernels, run as one FahrGPU dispatch, turn the commands into pixels in a display buffer, and the program presents it:
 
 ```

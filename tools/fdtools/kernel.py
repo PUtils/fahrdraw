@@ -8,11 +8,15 @@ Statements and expressions are tuples, as nanoFahr's interpreter tests write the
 ('Bin', op, e1, e2), ...
 """
 
-ADD, SUB, MUL, UDIV, UREM, AND, OR, SHL, SHR, SSHR, EQ, NE, ULT, SLT, ULE, SLE = 0, 1, 2, 3, 5, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18
+ADD, SUB, MUL, UDIV, UREM, AND, OR, XOR, SHL, SHR, SSHR, EQ, NE, ULT, SLT, ULE, SLE = 0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18
 STOP_BOUND = 1      # the dispatch's second bound: MAX_STOPS - 1, the most stop pairs a gradient walks
 MAX_STOPS = 256
 BINOP = ['IAdd', 'ISub', 'IMul', 'UDiv', 'SDiv', 'URem', 'SRem', 'IAnd', 'IOr', 'IXor', 'IShl', 'UShr', 'SShr',
          'IEq', 'INe', 'ULt', 'SLt', 'ULe', 'SLe']
+
+# A pixel's 16 sample points, in 1/16 pixel from its corner: every column and every row of the 16 x 16 grid holds one. Sample i is bit i of a shape.
+SAMPLES = [(9, 9), (7, 5), (5, 10), (12, 7), (3, 6), (10, 13), (13, 11), (11, 3), (6, 14), (8, 1), (4, 2), (2, 12), (0, 8), (15, 4),
+           (14, 15), (1, 0)]
 
 CMDS, IMAGE, SRCS = ('Buf', 0), ('Buf', 1), ('Buf', 2)
 SKIP = ('Skip',)
@@ -65,7 +69,7 @@ def raster(named=False):
     paint = iff(b(EQ, R['mode'], c(0)), set_('p', R['col']), seq(*over))
 
     # ---- The paint: a gradient's colour at the pixel, for the rectangles, triangles and glyphs while one is set ----
-    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb gw clp').split():
+    for n in ('pk goff gn ga gb gc gd gto gtn gt ex ey num den rr q bit cand d2 ax ay gu gj gf tj tj1 qa th k sa sb ca cb gw clp sh rule m e0 e1 e2 f0 f1 f2 g0 g1 g2 b0 b1 b2').split():
         R.num(n)
     def clamp(x):                              # each colour channel of register x above alpha read as alpha
         return seq(set_('c3', b(SHR, R[x], c(24))),
@@ -210,6 +214,44 @@ def raster(named=False):
                set_('pc', b(ADD, R['pc'], c(5))))
     def clipped(draw, size): return iff(b(NE, R['clp'], c(0)), draw, set_('pc', b(ADD, R['pc'], c(size))))
 
+    # A shape: sh holds the pixel's 16 samples (SAMPLES) the shape covers, a bit each. A cover command adds a triangle's samples to it,
+    # by or (rule 0) or xor (rule 1), wherever the clip is; a shape command paints the pixel in the share of the samples covered, and
+    # empties the shape. The edge functions and biases are tri's, e0 e1 e2 at the pixel's corner; one step right changes edge k by
+    # -gk, one down by fk.
+    edges = (('x0', 'y0', 'x1', 'y1'), ('x1', 'y1', 'x2', 'y2'), ('x2', 'y2', 'x0', 'y0'))
+    corner = seq(*[x for k, (ax, ay, bx, by) in enumerate(edges) for x in (
+        set_('f%d' % k, b(SUB, R[bx], R[ax])), set_('g%d' % k, b(SUB, R[by], R[ay])), set_('b%d' % k, bias(ax, ay, bx, by)),
+        set_('e%d' % k, b(SUB, b(MUL, R['f%d' % k], b(SUB, b(SUB, R['cy'], c(8)), R[ay])),
+                          b(MUL, R['g%d' % k], b(SUB, b(SUB, R['cx'], c(8)), R[ax])))))])
+    def at_sample(k, x, y): return b(SLE, R['b%d' % k], b(SUB, b(ADD, R['e%d' % k], b(MUL, R['f%d' % k], c(y))), b(MUL, R['g%d' % k], c(x))))
+    def sample(i):
+        x, y = SAMPLES[i]
+        return set_('m', b(OR, R['m'], b(SHL, b(AND, b(AND, at_sample(0, x, y), at_sample(1, x, y)), at_sample(2, x, y)), c(i))))
+    samples = seq(set_('m', c(0)), *[sample(i) for i in range(16)])
+    def near(v0, v1, v2, at):                  # some vertex not before the pixel and some not past it, along one axis
+        return b(AND, b(OR, b(OR, b(ULE, b(SUB, R[at], c(8)), R[v0]), b(ULE, b(SUB, R[at], c(8)), R[v1])), b(ULE, b(SUB, R[at], c(8)), R[v2])),
+                      b(OR, b(OR, b(ULE, R[v0], b(ADD, R[at], c(7))), b(ULE, R[v1], b(ADD, R[at], c(7)))), b(ULE, R[v2], b(ADD, R[at], c(7)))))
+    def most(k):                               # edge k's value at the corner of the pixel's samples where it is largest
+        return b(ADD, b(ADD, R['e%d' % k], b(MUL, b(SLT, c(0), R['f%d' % k]), b(MUL, R['f%d' % k], c(15)))),
+                      b(MUL, b(SLT, R['g%d' % k], c(0)), b(MUL, b(SUB, c(0), R['g%d' % k]), c(15))))
+    def reach(k): return b(SLE, R['b%d' % k], most(k))
+    add = iff(b(EQ, R['rule'], c(0)), set_('sh', b(OR, R['sh'], R['m'])), set_('sh', b(XOR, R['sh'], R['m'])))
+    sampled = seq(samples, add)                # the samples, unless one edge has them all outside, or the bounding box does
+    sampled = iff(b(AND, b(AND, reach(0), reach(1)), reach(2)), sampled)
+    wound = seq(set_('a', area), iff(b(NE, R['a'], c(0)), seq(
+                    iff(b(SLT, R['a'], c(0)), seq(set_('tmp', R['x1']), set_('x1', R['x2']), set_('x2', R['tmp']),
+                                                   set_('tmp', R['y1']), set_('y1', R['y2']), set_('y2', R['tmp']))),
+                    corner, sampled)))
+    wound = iff(b(AND, near('x0', 'x1', 'x2', 'cx'), near('y0', 'y1', 'y2', 'cy')), wound)
+    cover = seq(arg('rule', 1), arg('x0', 2), arg('y0', 3), arg('x1', 4), arg('y1', 5), arg('x2', 6), arg('y2', 7), wound,
+                set_('pc', b(ADD, R['pc'], c(8))))
+    count = b(AND, R['sh'], c(1))
+    for i in range(1, 16): count = b(ADD, count, b(AND, b(SHR, R['sh'], c(i)), c(1)))
+    shade16 = seq(set_('fx', count), *[set_('c%d' % i, b(UDIV, b(ADD, b(MUL, chan(R['col'], i), R['fx']), c(8)), c(16))) for i in range(4)],
+                  set_('col', b(OR, b(OR, R['c0'], b(SHL, R['c1'], c(8))), b(OR, b(SHL, R['c2'], c(16)), b(SHL, R['c3'], c(24))))), paint)
+    shape = seq(arg('col', 1), iff(b(AND, R['clp'], b(NE, R['sh'], c(0))), seq(fill, shade16)), set_('sh', c(0)),
+                set_('pc', b(ADD, R['pc'], c(2))))
+
     step = seq(load('op', CMDS, R['pc']),
                iff(b(EQ, R['op'], c(1)), clipped(clear, 2),
                    iff(b(EQ, R['op'], c(2)), clipped(rect, 6),
@@ -218,20 +260,23 @@ def raster(named=False):
                                iff(b(EQ, R['op'], c(5)), clipped(image, 15),
                                    iff(b(EQ, R['op'], c(6)), clipped(glyph, 10),
                                        iff(b(EQ, R['op'], c(7)), paintcmd,
-                                           iff(b(EQ, R['op'], c(8)), clip)))))))))
+                                           iff(b(EQ, R['op'], c(8)), clip,
+                                               iff(b(EQ, R['op'], c(9)), cover,
+                                                   iff(b(EQ, R['op'], c(10)), shape)))))))))))
 
     parts.update(clampcol=clampcol, clampca=clampca, clampcb=clampcb, lerp=lerp, stopa=stopa, stopb=stopb)
     parts.update(divstep=divstep, sqstep=sqstep, linear=linear, radial=radial, conic=conic, stopstep=stopstep, stops=stops,
                  grad=grad, fill=fill, paintcmd=paintcmd)
     parts.update(over=seq(*over), paint=paint, rect=rect, tri=tri, clear=clear, blend=blend, bilinear=bilinear, nearest=nearest,
-                 shade=shade, image=image, tint=tint, glyph=glyph, clip=clip, step=step)
+                 shade=shade, image=image, tint=tint, glyph=glyph, clip=clip, corner=corner, samples=samples, add=add, sampled=sampled, wound=wound, cover=cover, shade16=shade16,
+                 shape=shape, step=step)
     body = seq(set_('t', ('GlobalId',)),
                load('w', CMDS, c(3)), load('h', CMDS, c(4)),
                iff(b(ULT, R['t'], b(MUL, R['w'], R['h'])), seq(
                    set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
                    set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
                    load('p', IMAGE, R['t']),
-                   set_('mode', c(0)), set_('pk', c(0)), set_('clp', c(1)), set_('pc', c(5)),
+                   set_('mode', c(0)), set_('pk', c(0)), set_('clp', c(1)), set_('sh', c(0)), set_('pc', c(5)),
                    ('Loop', R.num('i'), 0, step),
                    ('Store', IMAGE, R['t'], R['p']))))
     if named: return body, parts, dict(R.n)
@@ -256,7 +301,7 @@ def tiled(named=False):
                    set_('px', b(UREM, R['t'], R['w'])), set_('py', b(UDIV, R['t'], R['w'])),
                    set_('cx', b(ADD, b(MUL, R['px'], c(16)), c(8))), set_('cy', b(ADD, b(MUL, R['py'], c(16)), c(8))),
                    load('p', IMAGE, R['t']),
-                   set_('mode', c(0)), set_('pk', c(0)), set_('clp', c(1)),
+                   set_('mode', c(0)), set_('pk', c(0)), set_('clp', c(1)), set_('sh', c(0)),
                    load('ts', BINS, c(0)), load('tw', BINS, c(1)),
                    set_('tile', b(ADD, b(MUL, b(UDIV, R['py'], R['ts']), R['tw']), b(UDIV, R['px'], R['ts']))),
                    load('lo', BINS, b(ADD, R['tile'], c(4))), load('hi', BINS, b(ADD, R['tile'], c(5))),
@@ -329,7 +374,7 @@ def hol_s(s, ind=0, names=()):
 
 
 ORDER = ['over', 'paint', 'divstep', 'sqstep', 'linear', 'radial', 'conic', 'clampcol', 'clampca', 'clampcb', 'lerp', 'stopa', 'stopb', 'stopstep', 'stops', 'grad', 'fill', 'paintcmd', 'clear', 'blend',
-         'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'clip', 'step']
+         'rect', 'tri', 'bilinear', 'nearest', 'shade', 'image', 'tint', 'glyph', 'clip', 'corner', 'samples', 'add', 'sampled', 'wound', 'cover', 'shade16', 'shape', 'step']
 
 
 def hol_theory():

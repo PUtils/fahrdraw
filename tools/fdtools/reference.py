@@ -3,7 +3,7 @@ of the kernel: it is what the kernel is tested against, and what the HOL specifi
 
 import math
 
-from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, CLIP, OVER, BILINEAR, SUB, SOLID, LINEAR, RADIAL, TURN, check
+from .commands import CLEAR, RECT, TRI, BLEND, IMAGE, GLYPH, PAINT, CLIP, COVER, SHAPE, UNION, OVER, BILINEAR, SUB, SOLID, LINEAR, RADIAL, TURN, check
 
 
 def over(s, d):
@@ -27,20 +27,34 @@ def top_left(ax, ay, bx, by):
     return dy < 0 or (dy == 0 and dx > 0)
 
 
-def covers(v, px, py):
-    """Whether triangle v covers the centre of pixel (px, py)."""
+def covers_at(v, cx, cy):
+    """Whether triangle v covers the point (cx, cy), in 1/16 pixel."""
     x0, y0, x1, y1, x2, y2 = v
     area = edge(x0, y0, x1, y1, x2, y2)
     if area == 0:
         return False
     if area < 0:
         x1, y1, x2, y2 = x2, y2, x1, y1
-    cx, cy = px * SUB + SUB // 2, py * SUB + SUB // 2
     for ax, ay, bx, by in ((x0, y0, x1, y1), (x1, y1, x2, y2), (x2, y2, x0, y0)):
         e = edge(ax, ay, bx, by, cx, cy)
         if e < 0 or (e == 0 and not top_left(ax, ay, bx, by)):
             return False
     return True
+
+
+def covers(v, px, py):
+    """Whether triangle v covers the centre of pixel (px, py)."""
+    return covers_at(v, px * SUB + SUB // 2, py * SUB + SUB // 2)
+
+
+# The 16 points of a pixel a shape is sampled at, in 1/16 pixel from its corner: one in every column and every row of the pixel's grid.
+SAMPLES = ((9, 9), (7, 5), (5, 10), (12, 7), (3, 6), (10, 13), (13, 11), (11, 3), (6, 14), (8, 1), (4, 2), (2, 12), (0, 8), (15, 4),
+           (14, 15), (1, 0))
+
+
+def share(col, n):
+    """A colour scaled by n of 16 samples, each channel rounded to nearest."""
+    return sum(((((col >> (8 * i)) & 255) * n + 8) // 16) << (8 * i) for i in range(4))
 
 
 def coord(d0, d1, s0, s1, p):
@@ -154,7 +168,7 @@ def paint_colour(src, g, px, py):
 
 
 def pixel(cmds, px, py, p, src=()):
-    mode, g, inclip = 0, None, True
+    mode, g, inclip, shape = 0, None, True, set()
     for c in cmds:
         op = c[0]
         if op == CLIP:
@@ -164,6 +178,14 @@ def pixel(cmds, px, py, p, src=()):
             mode = c[1]
         elif op == PAINT:
             g = None if c[1] == SOLID else c[1:]
+        elif op == COVER:
+            got = {(x, y) for x, y in SAMPLES if covers_at(c[2:8], px * SUB + x, py * SUB + y)}
+            shape = shape | got if c[1] == UNION else shape ^ got
+        elif op == SHAPE:
+            n, shape = len(shape), set()
+            if inclip and n:
+                col = share(c[1] if g is None else paint_colour(src, g, px, py), n)
+                p = over(col, p) if mode == OVER else col
         elif not inclip:
             pass
         elif op == CLEAR:

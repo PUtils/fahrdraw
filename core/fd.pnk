@@ -7,6 +7,7 @@
 //   5 off iw ih stride dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 filter opacity: an image in the sources buffer, drawn over a rect
 //   6 off stride gx gy gw gh dx dy colour: a glyph's coverages in an atlas in the sources buffer, drawn 1:1 at dx, dy
 //   7 kind off n a b c d toff tn: the paint for the commands after it | 8 x0 y0 x1 y1: the clip for the commands after it
+//   9 rule x0 y0 x1 y1 x2 y2: a triangle added to the shape, rule 0 union, 1 even-odd | 10 colour: the shape painted, then emptied
 // A colour is premultiplied: red, green and blue no more than alpha. Rectangle coordinates are pixels up to 2048, triangle vertices
 // 1/16 pixel below 32768, an image at most 2048 a side, so every value the kernel computes fits its 32 bits.
 //
@@ -20,7 +21,7 @@
 //   1 header  2 size  3 a command missing, cut short or unknown  4 colour not premultiplied  5 rectangle out of range
 //   6 triangle out of range  7 blend mode  8 words after the last command  9 no room in the buffer  11 a tile size not 1 to 2048 (bins)
 //   12 an image out of range  13 an image or glyph reaching past the sources  14 a glyph out of range
-//   15 a paint out of range  16 a clip out of range
+//   15 a paint out of range  16 a clip out of range  17 a shape's rule
 
 // The command at cell a, with opcode op and z words, all of them in the buffer: 0 if the kernel may run it with a sources buffer of
 // ilen words, or why not.
@@ -109,6 +110,16 @@ fun cmd_ok(1 a, 1 op, 1 z, 1 ilen) {
     if (2048 <+ (lds 1 (a + 32))) { return 16; }
     return 0;
   }
+  if (op == 9) {
+    if (1 <+ (lds 1 (a + 8))) { return 17; }
+    if (32767 <+ (lds 1 (a + 16))) { return 6; }
+    if (32767 <+ (lds 1 (a + 24))) { return 6; }
+    if (32767 <+ (lds 1 (a + 32))) { return 6; }
+    if (32767 <+ (lds 1 (a + 40))) { return 6; }
+    if (32767 <+ (lds 1 (a + 48))) { return 6; }
+    if (32767 <+ (lds 1 (a + 56))) { return 6; }
+    return 0;
+  }
   var c = lds 1 (a + ((z - 1) << 3));
   var al = c >> 24;
   if (al <+ (c & 255)) { return 4; }
@@ -161,6 +172,8 @@ fun csize(1 op) {
   if (op == 6) { return 10; }
   if (op == 7) { return 10; }
   if (op == 8) { return 5; }
+  if (op == 9) { return 8; }
+  if (op == 10) { return 2; }
   return 0;
 }
 

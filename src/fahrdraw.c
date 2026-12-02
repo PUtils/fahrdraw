@@ -127,6 +127,15 @@ int fd_clip(fd_buf *b, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
     return emit(b, 8, a, 4);
 }
 
+int fd_cover(fd_buf *b, uint32_t rule, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) {
+    uint32_t a[] = {rule, x0, y0, x1, y1, x2, y2};
+    return emit(b, 9, a, 7);
+}
+
+int fd_shape(fd_buf *b, uint32_t colour) {
+    return emit(b, 10, &colour, 1);
+}
+
 /* Text layout: the one part of the library that decides something in C. It is tested against tools/fdtools/text.py, not proved;
    every glyph command it writes still goes through the proved emit. */
 static uint32_t utf8_next(const unsigned char *s, size_t len, size_t *i) {
