@@ -29,6 +29,7 @@ namespace fahrdraw {
 
 constexpr int abi_version = 2;    // the ABI this header was written against
 constexpr uint32_t replace = FD_REPLACE, over = FD_OVER;
+constexpr uint32_t union_ = FD_UNION, evenodd = FD_EVENODD; // cover's rules
 constexpr uint32_t nearest = FD_NEAREST, bilinear = FD_BILINEAR;
 constexpr uint32_t max_side = FD_MAX_SIDE, sub = FD_SUB, max_fixed = FD_MAX_FIXED;
 constexpr uint32_t solid = FD_SOLID, linear = FD_LINEAR, radial = FD_RADIAL, conic = FD_CONIC;
@@ -52,6 +53,7 @@ inline const char *reason(int code) {
     case FD_E_GLYPH: return "glyph out of range";
     case FD_E_PAINT: return "paint out of range";
     case FD_E_CLIP: return "clip out of range";
+    case FD_E_SHAPE: return "shape rule";
     default: return "error";
     }
 }
@@ -137,6 +139,14 @@ public:
     // The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
     // before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on.
     void clip(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) { ok(fd_clip(b_, x0, y0, x1, y1)); }
+    // A triangle added to the shape, at 16 samples a pixel: its samples join the shape's (union_) or are flipped in it (evenodd, so
+    // the triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside).
+    void cover(uint32_t rule, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) {
+        ok(fd_cover(b_, rule, x0, y0, x1, y1, x2, y2));
+    }
+    // The shape painted with smooth edges, each pixel by the share of its samples covered, in the colour or the paint; then
+    // emptied.
+    void shape(uint32_t colour) { ok(fd_shape(b_, colour)); }
     // UTF-8 laid out in a font from the pen at (x, y) on the baseline, one glyph command a visible glyph; where the pen ends.
     pen text(const font &f, std::string_view utf8, int32_t x, int32_t y, uint32_t colour) {
         fd_font t = f.table();

@@ -60,6 +60,8 @@ int main(int argc, char **argv) {
                 case 6: b.glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                 case 7: b.paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                 case 8: b.clip(u(1), u(2), u(3), u(4)); break;
+                case 9: b.cover(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
+                case 10: b.shape(u(1)); break;
                 default: b.blend(u(1)); break;
                 }
             }
@@ -111,6 +113,8 @@ int main(int argc, char **argv) {
                         case 6: b->glyph(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                         case 7: b->paint(u(1), u(2), u(3), u(4), u(5), u(6), u(7), u(8), u(9)); break;
                         case 8: b->clip(u(1), u(2), u(3), u(4)); break;
+                        case 9: b->cover(u(1), u(2), u(3), u(4), u(5), u(6), u(7)); break;
+                        case 10: b->shape(u(1)); break;
                         default: b->blend(u(1)); break;
                         }
                     })));

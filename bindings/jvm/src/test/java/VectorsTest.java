@@ -61,6 +61,8 @@ public class VectorsTest {
                         case 6 -> b.glyph(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                         case 7 -> b.paint(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                         case 8 -> b.clip(u[1], u[2], u[3], u[4]);
+                        case 9 -> b.cover(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
+                        case 10 -> b.shape(u[1]);
                         default -> b.blend(u[1]);
                     }
                 }
@@ -115,6 +117,8 @@ public class VectorsTest {
                                 case 6 -> b[0].glyph(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                                 case 7 -> b[0].paint(u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9]);
                                 case 8 -> b[0].clip(u[1], u[2], u[3], u[4]);
+                                case 9 -> b[0].cover(u[1], u[2], u[3], u[4], u[5], u[6], u[7]);
+                                case 10 -> b[0].shape(u[1]);
                                 default -> b[0].blend(u[1]);
                             }
                         }));

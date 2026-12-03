@@ -25,6 +25,9 @@ use std::sync::{Mutex, MutexGuard};
 pub const ABI_VERSION: i32 = 2;
 pub const REPLACE: u32 = 0;
 pub const OVER: u32 = 1;
+/// [`Buffer::cover`]'s rules.
+pub const UNION: u32 = 0;
+pub const EVENODD: u32 = 1;
 pub const NEAREST: u32 = 0;
 pub const BILINEAR: u32 = 1;
 pub const MAX_SIDE: u32 = 2048;
@@ -66,6 +69,7 @@ impl Error {
             14 => "glyph out of range",
             15 => "paint out of range",
             16 => "clip out of range",
+            17 => "shape rule",
             _ => "error",
         }
     }
@@ -227,6 +231,19 @@ impl Buffer {
     pub fn clip(&mut self, x0: u32, y0: u32, x1: u32, y1: u32) -> Result<(), Error> {
         let _g = lib()?;
         ok(unsafe { ffi::fd_clip(self.b, x0, y0, x1, y1) })
+    }
+    /// A triangle added to the shape, at 16 samples a pixel: its samples join the shape's ([`UNION`]) or are flipped in it
+    /// ([`EVENODD`], so the triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside).
+    #[allow(clippy::too_many_arguments)]
+    pub fn cover(&mut self, rule: u32, x0: u32, y0: u32, x1: u32, y1: u32, x2: u32, y2: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_cover(self.b, rule, x0, y0, x1, y1, x2, y2) })
+    }
+    /// The shape painted with smooth edges, each pixel by the share of its samples covered, in the colour or the paint; then
+    /// emptied.
+    pub fn shape(&mut self, colour: u32) -> Result<(), Error> {
+        let _g = lib()?;
+        ok(unsafe { ffi::fd_shape(self.b, colour) })
     }
     /// UTF-8 laid out in `font` from the pen at `(x, y)`, the left end of the first line's baseline, one glyph command a visible
     /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD, so any bytes will do.

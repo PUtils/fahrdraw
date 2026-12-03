@@ -19,6 +19,9 @@ const c = @cImport(@cInclude("fahrdraw.h"));
 pub const abi_version = 2;
 pub const replace: u32 = c.FD_REPLACE;
 pub const over: u32 = c.FD_OVER;
+/// cover's rules.
+pub const union_: u32 = c.FD_UNION;
+pub const evenodd: u32 = c.FD_EVENODD;
 pub const nearest: u32 = c.FD_NEAREST;
 pub const bilinear: u32 = c.FD_BILINEAR;
 pub const max_side: u32 = c.FD_MAX_SIDE;
@@ -34,7 +37,7 @@ pub const turn: u32 = c.FD_TURN;
 /// The kernels' second dispatch bound.
 pub const stop_bound: u32 = c.FD_STOP_BOUND;
 
-pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Paint, Clip, Abi, Unknown };
+pub const Error = error{ Header, Size, Command, Colour, Rect, Triangle, Blend, Trailing, Full, State, Arg, Image, Sources, Glyph, Paint, Clip, Shape, Abi, Unknown };
 
 fn ok(r: c_int) Error!void {
     return switch (r) {
@@ -55,6 +58,7 @@ fn ok(r: c_int) Error!void {
         14 => error.Glyph,
         15 => error.Paint,
         16 => error.Clip,
+        17 => error.Shape,
         else => error.Unknown,
     };
 }
@@ -78,6 +82,7 @@ pub fn code(e: Error) u32 {
         error.Glyph => 14,
         error.Paint => 15,
         error.Clip => 16,
+        error.Shape => 17,
         error.Abi, error.Unknown => 0,
     };
 }
@@ -172,6 +177,16 @@ pub const Buffer = struct {
     /// before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on.
     pub fn clip(self: Buffer, x0: u32, y0: u32, x1: u32, y1: u32) Error!void {
         return ok(c.fd_clip(self.b, x0, y0, x1, y1));
+    }
+    /// A triangle added to the shape, at 16 samples a pixel: its samples join the shape's (union_) or are flipped in it (evenodd,
+    /// so the triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside).
+    pub fn cover(self: Buffer, rule: u32, x0: u32, y0: u32, x1: u32, y1: u32, x2: u32, y2: u32) Error!void {
+        return ok(c.fd_cover(self.b, rule, x0, y0, x1, y1, x2, y2));
+    }
+    /// The shape painted with smooth edges, each pixel by the share of its samples covered, in the colour or the paint; then
+    /// emptied.
+    pub fn shape(self: Buffer, colour: u32) Error!void {
+        return ok(c.fd_shape(self.b, colour));
     }
     /// UTF-8 laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a visible
     /// glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD.

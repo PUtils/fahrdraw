@@ -18,6 +18,7 @@ const path = require('node:path');
 
 const ABI_VERSION = 2;
 const REPLACE = 0, OVER = 1;
+const UNION = 0, EVENODD = 1; // cover's rules
 const NEAREST = 0, BILINEAR = 1;
 const MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
 const SOLID = 0, LINEAR = 1, RADIAL = 2, CONIC = 3;
@@ -25,7 +26,7 @@ const MAX_STOPS = 256, TURN = 65536, STOP_BOUND = MAX_STOPS - 1;
 const REASONS = {1: 'header', 2: 'size', 3: 'command', 4: 'colour not premultiplied', 5: 'rectangle out of range',
   6: 'triangle out of range', 7: 'blend mode', 8: 'trailing words', 9: 'no room in the buffer', 10: 'library state', 11: 'argument',
   12: 'image out of range', 13: 'image, glyph, stops or angle table past the sources', 14: 'glyph out of range',
-  15: 'paint out of range', 16: 'clip out of range'};
+  15: 'paint out of range', 16: 'clip out of range', 17: 'shape rule'};
 
 class FdError extends Error {
   constructor(code) {
@@ -80,6 +81,8 @@ function load() {
     paint: native.func('int fd_paint(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, ' +
       'uint32_t)'),
     clip: native.func('int fd_clip(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t)'),
+    cover: native.func('int fd_cover(fd_buf *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)'),
+    shape: native.func('int fd_shape(fd_buf *, uint32_t)'),
     angleTable: native.func('const uint32_t *fd_angle_table(uint32_t, _Out_ size_t *)'),
     text: native.func('int fd_text(fd_buf *, const fd_font *, const uint8_t *, size_t, int32_t, int32_t, uint32_t, _Out_ int32_t *, ' +
       '_Out_ int32_t *)'),
@@ -178,6 +181,17 @@ class Buffer {
    */
   clip(x0, y0, x1, y1) { ok(lib.clip(this._b, u32(x0), u32(y0), u32(x1), u32(y1))); }
   /**
+   * A triangle added to the shape, at 16 samples a pixel: its samples join the shape's (UNION) or are flipped in it (EVENODD, so
+   * the triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside).
+   */
+  cover(rule, x0, y0, x1, y1, x2, y2) {
+    ok(lib.cover(this._b, u32(rule), u32(x0), u32(y0), u32(x1), u32(y1), u32(x2), u32(y2)));
+  }
+  /**
+   * The shape painted with smooth edges, each pixel by the share of its samples covered, in the colour or the paint; then emptied.
+   */
+  shape(colour) { ok(lib.shape(this._b, u32(colour))); }
+  /**
    * Text (a string, or UTF-8 bytes in a Uint8Array) laid out in a Font from the pen at (x, y), the left end of the first line's
    * baseline, one glyph command a visible glyph; where the pen ends, {x, y}. Bytes that are not UTF-8 are read as U+FFFD.
    */
@@ -242,5 +256,5 @@ function kernelTiled() {
   return Uint32Array.from(koffi.decode(p, 'uint32_t', n[0]));
 }
 
-module.exports = {ABI_VERSION, REPLACE, OVER, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, SOLID, LINEAR, RADIAL, CONIC, MAX_STOPS,
-  TURN, STOP_BOUND, FdError, init, rgba, Buffer, Font, check, angleTable, kernel, kernelTiled};
+module.exports = {ABI_VERSION, REPLACE, OVER, UNION, EVENODD, NEAREST, BILINEAR, MAX_SIDE, SUB, MAX_FIXED, SOLID, LINEAR, RADIAL,
+  CONIC, MAX_STOPS, TURN, STOP_BOUND, FdError, init, rgba, Buffer, Font, check, angleTable, kernel, kernelTiled};

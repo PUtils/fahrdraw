@@ -17,7 +17,7 @@ library's, so a binding cannot accept what the checker refuses.
 ## Tested
 
 `make test-bindings` writes [shared vectors](../tests/make_vectors.py) from the Python reference: the kernel's words, checks of valid
-and mutated buffers (images, glyphs, paints and clips among them), encodings with every call's answer and the buffer's words, bins, the
+and mutated buffers (images, glyphs, paints, clips and shapes among them), encodings with every call's answer and the buffer's words, bins, the
 standard angle tables, and text laid out in random fonts with fd_text's answer, pen and words. Each binding replays them through its own API,
 and each must give every answer and every word. Each test was run once on vectors with one word altered, and failed.
 

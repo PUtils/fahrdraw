@@ -33,6 +33,8 @@ import java.util.Comparator;
 public final class Fahrdraw {
     public static final int ABI_VERSION = 2;
     public static final int REPLACE = 0, OVER = 1;
+    /** cover's rules. */
+    public static final int UNION = 0, EVENODD = 1;
     public static final int NEAREST = 0, BILINEAR = 1;
     public static final int MAX_SIDE = 2048, SUB = 16, MAX_FIXED = 32768;
     public static final int SOLID = 0, LINEAR = 1, RADIAL = 2, CONIC = 3;
@@ -66,6 +68,7 @@ public final class Fahrdraw {
             case 14: return "glyph out of range";
             case 15: return "paint out of range";
             case 16: return "clip out of range";
+            case 17: return "shape rule";
             default: return "error " + code;
         }
     }
@@ -142,8 +145,8 @@ public final class Fahrdraw {
     private static final StructLayout FONT = MemoryLayout.structLayout(U32.withName("off"), U32.withName("stride"),
         U32.withName("line_height"), U32.withName("nglyphs"), PTR.withName("glyphs"), U32.withName("nkerns"),
         MemoryLayout.paddingLayout(PTR.byteSize() - 4), PTR.withName("kerns"));
-    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, paint, clip, text, words, check, angleTable,
-        kernel, kernelTiled, bins, rgba;
+    private static MethodHandle abi, init, begin, clear, rect, tri, blend, image, glyph, paint, clip, cover, shape, text, words, check,
+        angleTable, kernel, kernelTiled, bins, rgba;
     private static boolean loaded, started;
 
     private static MethodHandle fn(SymbolLookup l, String name, FunctionDescriptor d) {
@@ -167,6 +170,8 @@ public final class Fahrdraw {
         glyph = fn(l, "fd_glyph", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
         paint = fn(l, "fd_paint", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32, U32, U32));
         clip = fn(l, "fd_clip", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32));
+        cover = fn(l, "fd_cover", FunctionDescriptor.of(U32, PTR, U32, U32, U32, U32, U32, U32, U32));
+        shape = fn(l, "fd_shape", FunctionDescriptor.of(U32, PTR, U32));
         angleTable = fn(l, "fd_angle_table", FunctionDescriptor.of(PTR, U32, PTR));
         text = fn(l, "fd_text", FunctionDescriptor.of(U32, PTR, PTR, PTR, SIZE, U32, U32, U32, PTR, PTR));
         words = fn(l, "fd_words", FunctionDescriptor.of(U32, PTR, PTR, SIZE, PTR));
@@ -268,6 +273,16 @@ public final class Fahrdraw {
         /** The clip for the commands after it, clear among them: only the pixels x0 <= x < x1, y0 <= y < y1 change. It replaces the clip
          *  before it, and at the start the clip is the whole image. An empty or inverted rectangle leaves nothing to draw on. */
         public void clip(int x0, int y0, int x1, int y1) { synchronized (LOCK) { ok(call(clip, b, x0, y0, x1, y1)); } }
+
+        /** A triangle added to the shape, at 16 samples a pixel: its samples join the shape's (UNION) or are flipped in it
+         *  (EVENODD, so the triangles (p0, p1, p2), (p0, p2, p3), ... of any polygon give its even-odd inside). */
+        public void cover(int rule, int x0, int y0, int x1, int y1, int x2, int y2) {
+            synchronized (LOCK) { ok(call(cover, b, rule, x0, y0, x1, y1, x2, y2)); }
+        }
+
+        /** The shape painted with smooth edges, each pixel by the share of its samples covered, in the colour or the paint; then
+         *  emptied. */
+        public void shape(int colour) { synchronized (LOCK) { ok(call(shape, b, colour)); } }
 
         /** UTF-8 bytes laid out in a font from the pen at (x, y), the left end of the first line's baseline, one glyph command a
          *  visible glyph; where the pen ends. Bytes that are not UTF-8 are read as U+FFFD. */

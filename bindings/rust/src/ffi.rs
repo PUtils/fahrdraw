@@ -69,6 +69,9 @@ extern "C" {
         b: *mut FdBuf, kind: u32, off: u32, n: u32, a: u32, bb: u32, c: u32, d: u32, toff: u32, tn: u32,
     ) -> c_int;
     pub(crate) fn fd_clip(b: *mut FdBuf, x0: u32, y0: u32, x1: u32, y1: u32) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn fd_cover(b: *mut FdBuf, rule: u32, x0: u32, y0: u32, x1: u32, y1: u32, x2: u32, y2: u32) -> c_int;
+    pub(crate) fn fd_shape(b: *mut FdBuf, colour: u32) -> c_int;
     pub(crate) fn fd_angle_table(steps: u32, n: *mut usize) -> *const u32;
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fd_text(

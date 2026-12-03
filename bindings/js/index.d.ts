@@ -2,6 +2,8 @@
 export const ABI_VERSION: number;
 export const REPLACE: 0;
 export const OVER: 1;
+export const UNION: 0;
+export const EVENODD: 1;
 export const NEAREST: 0;
 export const BILINEAR: 1;
 export const MAX_SIDE: 2048;
@@ -63,6 +65,8 @@ export class Buffer {
   glyph(off: number, stride: number, gx: number, gy: number, gw: number, gh: number, dx: number, dy: number, colour: number): void;
   paint(kind: number, off?: number, n?: number, a?: number, b?: number, c?: number, d?: number, toff?: number, tn?: number): void;
   clip(x0: number, y0: number, x1: number, y1: number): void;
+  cover(rule: number, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number): void;
+  shape(colour: number): void;
   text(font: Font, s: string | ArrayLike<number>, x: number, y: number, colour: number): {x: number; y: number};
   words(): Uint32Array;
   bins(tile: number): {words: Uint32Array; longest: number};
