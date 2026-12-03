@@ -16,8 +16,13 @@ result depends on the card.
 
 ## The pixel and the coordinates
 
-- **A pixel is one 32-bit word:** red in the low byte, then green, blue and alpha, as nanoFahr's gradient example writes it. Colours are
-  premultiplied by alpha, so blending is one integer formula.
+- **A pixel is one 32-bit word:** red in the low byte, then green, blue and alpha, as nanoFahr's gradient example writes it and as the
+  bytes of a web canvas lie in memory. Colours are premultiplied by alpha, so blending is one integer formula.
+- **Colour is sRGB, and is mixed as it is stored.** Red, green and blue are 8-bit sRGB values, multiplied by alpha in those same
+  bytes. Blending, gradients, image sampling, opacity and edge coverage all mix the bytes directly, never in linear light, as
+  browsers and most 2D libraries do by default. So white half covering black is 128, where linear light would give 188.
+- **A presented frame is opaque:** its red, green and blue are shown as they are, which is the image over black, and its alpha is
+  ignored. A screen that wants its bytes in another order has them swapped by that platform's `present`; the word never changes.
 - **Coordinates are fixed-point:** 4 bits of fraction, so a vertex can sit between pixels and still be exact. An image is at most
   2048 pixels a side and a vertex lies in it, so every edge function's products fit in 32 bits, which is what the kernel computes in.
 - **Coverage is decided at pixel centres** by integer edge functions, with the top-left fill rule: a pixel on an edge shared by two
@@ -163,10 +168,12 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 7. Antialiasing. **Done:** the shape commands, 16 samples a pixel, in the specification, both kernels, the checker, the encoder and the
    binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with shapes; a triangle's
    samples in `fdShape`), and tested; the C ABI and every binding have them.
+8. Colour and the pixel format. **Done:** sRGB bytes, mixed as they are, red in the low byte, as under "The pixel and the coordinates";
+   it is what the specification and the kernels compute already.
 
 ## Open
 
-- **sRGB:** blending in sRGB bytes is cheap and what most 2D libraries do; linear light needs a table, exactly specified.
+- **Linear light:** a blend mode of its own, beside the two there are, could mix in linear light. It would divide alpha out, decode
+  and encode by an exactly specified table, and need its own proofs; buffers written without it would draw as they do now.
 - **Speed on the interpreter.** One thread per pixel over every command is slow for big scenes on the CPU; the tiled kernel is about
   50 times faster on the test scenes.
-- **The pixel format** is not fixed in nanoFahr's design yet; this one is proposed to it.

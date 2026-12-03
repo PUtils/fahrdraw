@@ -199,7 +199,9 @@ gpu.present(image, W, H);
 ```
 
 Every rule is exact: coordinates are fixed-point integers, coverage is decided by integer edge functions with a stated fill rule, and
-blending is integer arithmetic. So an image is a function of its commands, and the same commands give the same pixels everywhere.
+blending is integer arithmetic. Colours are 8-bit sRGB, premultiplied by alpha, and are mixed as those bytes, not in linear light; a
+pixel is one 32-bit word with red in the low byte, then green, blue and alpha. So an image is a function of its commands, and the
+same commands give the same pixels everywhere.
 
 ## How it is built
 

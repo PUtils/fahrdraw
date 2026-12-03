@@ -162,7 +162,8 @@ int fd_bins(const fd_buf *b, uint32_t tile, uint32_t *out, size_t cap, size_t *n
    what the raster kernel draws (hol/fdBinsScript.sml, tiled_draws), each pixel running only its tile's commands. */
 const uint32_t *fd_kernel_tiled(size_t *n);
 
-/* A premultiplied pixel from straight 8-bit channels. */
+/* A premultiplied pixel from straight 8-bit sRGB channels: red in the low byte, then green, blue and alpha. Everything that mixes
+   colours mixes these bytes as they are, not in linear light. */
 uint32_t fd_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 
 #ifdef __cplusplus
