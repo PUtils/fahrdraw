@@ -23,6 +23,8 @@ Datatype:
              (a, b) to (c, d); 2 radial about (a, b) of radius c; 3 conic about (a, b) from the angle c, its angles from the table of
              tn + 1 words at toff in the sources. The n stops are two words each at off in the sources. *)
       | Clip num num num num                      (* x0 y0 x1 y1: the clip after it, the pixels x0 <= x < x1, y0 <= y < y1 *)
+      | Cover num num num num num num num         (* rule x0 y0 x1 y1 x2 y2: a triangle added to the shape, rule 0 union, 1 even-odd *)
+      | Shape word32                              (* the shape painted by the share of each pixel's samples it covers, then emptied *)
 End
 
 (* ---- The format ---- *)
@@ -141,6 +143,15 @@ Definition dcmds_def:
                OPTION_MAP (CONS (Clip (w2n x0) (w2n y0) (w2n x1) (w2n y1))) (dcmds n ws)
              else NONE
          | _ => NONE)
+      else if op = 9w then
+        (case ws of
+           m :: x0 :: y0 :: x1 :: y1 :: x2 :: y2 :: ws =>
+             if w2n m <= 1 /\ EVERY (\v. w2n v < max_fixed) [x0; y0; x1; y1; x2; y2] then
+               OPTION_MAP (CONS (Cover (w2n m) (w2n x0) (w2n y0) (w2n x1) (w2n y1) (w2n x2) (w2n y2))) (dcmds n ws)
+             else NONE
+         | _ => NONE)
+      else if op = 10w then
+        (case ws of c :: ws => if premul c then OPTION_MAP (CONS (Shape c)) (dcmds n ws) else NONE | _ => NONE)
       else NONE
 End
 
@@ -190,15 +201,19 @@ Definition inside_def:
     0 < edge ax ay bx by px py \/ (edge ax ay bx by px py = 0 /\ top_left ax ay bx by)
 End
 
-(* Whether a triangle covers the centre of pixel (px, py): wound so its area is positive, the centre is inside all three edges. *)
-Definition covers_def:
-  covers (x0 : int) y0 x1 y1 x2 y2 (px : num) (py : num) <=>
-    let cx = int_of_num (16 * px + 8) in
-    let cy = int_of_num (16 * py + 8) in
+(* Whether a triangle covers a point, in 1/16 pixel: wound so its area is positive, the point is inside all three edges. *)
+Definition covers_at_def:
+  covers_at (x0 : int) y0 x1 y1 x2 y2 cx cy <=>
     let a = edge x0 y0 x1 y1 x2 y2 in
       a <> 0 /\
       if 0 < a then inside x0 y0 x1 y1 cx cy /\ inside x1 y1 x2 y2 cx cy /\ inside x2 y2 x0 y0 cx cy
       else inside x0 y0 x2 y2 cx cy /\ inside x2 y2 x1 y1 cx cy /\ inside x1 y1 x0 y0 cx cy
+End
+
+(* Whether it covers the centre of pixel (px, py). *)
+Definition covers_def:
+  covers x0 y0 x1 y1 x2 y2 (px : num) (py : num) <=>
+    covers_at x0 y0 x1 y1 x2 y2 (int_of_num (16 * px + 8)) (int_of_num (16 * py + 8))
 End
 
 (* The pixel and the blend mode after one command. *)
@@ -258,6 +273,33 @@ End
 Definition tint_def:
   tint c cov =
     let sc = \i. (chan c i * cov + 127) DIV 255 in
+      (n2w (sc 0 + 256 * sc 1 + 65536 * sc 2 + 16777216 * sc 3) : word32)
+End
+
+(* ---- A shape ---- *)
+
+(* The 16 points of a pixel a shape is sampled at, in 1/16 pixel from its corner: one in every column and every row of its grid. *)
+Definition samples_def:
+  samples = [(9n, 9n); (7, 5); (5, 10); (12, 7); (3, 6); (10, 13); (13, 11); (11, 3); (6, 14); (8, 1); (4, 2); (2, 12); (0, 8);
+             (15, 4); (14, 15); (1, 0)]
+End
+
+(* Whether a triangle covers sample i of pixel (px, py). A shape is the samples covered, a function of i. *)
+Definition scovers_def:
+  scovers x0 y0 x1 y1 x2 y2 (px : num) (py : num) i <=>
+    i < 16 /\ covers_at (int_of_num x0) (int_of_num y0) (int_of_num x1) (int_of_num y1) (int_of_num x2) (int_of_num y2)
+               (int_of_num (16 * px + FST (EL i samples))) (int_of_num (16 * py + SND (EL i samples)))
+End
+
+(* How many of its samples a shape covers. *)
+Definition scount_def:
+  scount sh = SUM (GENLIST (\i. if sh i then 1n else 0) 16)
+End
+
+(* A colour with every channel scaled by n of 16 samples, rounded to nearest; premultiplied when the colour is. *)
+Definition share_def:
+  share c n =
+    let sc = \i. (chan c i * n + 8) DIV 16 in
       (n2w (sc 0 + 256 * sc 1 + 65536 * sc 2 + 16777216 * sc 3) : word32)
 End
 
@@ -336,30 +378,34 @@ Definition fill_def:
     else gcol src (EL 0 g) (EL 1 g) (EL 2 g) (EL 3 g) (EL 4 g) (EL 5 g) (EL 6 g) (EL 7 g) (EL 8 g) px py
 End
 
-(* The pixel, the blend mode, the paint and whether the pixel is in the clip, after one command: a draw changes the pixel only in the
-   clip, and a clip replaces the one before it. *)
+(* The pixel, the blend mode, the paint, whether the pixel is in the clip, and the shape, after one command: a draw changes the pixel
+   only in the clip, and a clip replaces the one before it. A triangle joins the shape wherever the clip is. *)
 Definition cstep_def:
-  cstep src px py (p, mode, g, cl) (Clear c) = ((if cl then c else p), mode, g, cl) /\
-  cstep src px py (p, mode, g, cl) (Blend m) = (p, m, g, cl) /\
-  cstep src px py (p, mode, g, cl) (Paint k off n a b c d toff tn) = (p, mode, [k; off; n; a; b; c; d; toff; tn], cl) /\
-  cstep src px py (p, mode, g, cl) (Clip x0 y0 x1 y1) = (p, mode, g, (x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1)) /\
-  cstep src px py (p, mode, g, cl) (Rect x0 y0 x1 y1 c) =
-    ((if cl /\ x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1 then paint mode (fill src g px py c) p else p), mode, g, cl) /\
-  cstep src px py (p, mode, g, cl) (Tri x0 y0 x1 y1 x2 y2 c) =
+  cstep src px py (p, mode, g, cl, sh) (Clear c) = ((if cl then c else p), mode, g, cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Blend m) = (p, m, g, cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Paint k off n a b c d toff tn) = (p, mode, [k; off; n; a; b; c; d; toff; tn], cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Clip x0 y0 x1 y1) = (p, mode, g, (x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1), sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Rect x0 y0 x1 y1 c) =
+    ((if cl /\ x0 <= px /\ px < x1 /\ y0 <= py /\ py < y1 then paint mode (fill src g px py c) p else p), mode, g, cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Tri x0 y0 x1 y1 x2 y2 c) =
     ((if cl /\ covers (int_of_num x0) (int_of_num y0) (int_of_num x1) (int_of_num y1) (int_of_num x2) (int_of_num y2) px py
-        then paint mode (fill src g px py c) p else p), mode, g, cl) /\
-  cstep src px py (p, mode, g, cl) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
+        then paint mode (fill src g px py c) p else p), mode, g, cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Image off iw ih st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa) =
     ((if cl /\ dx0 <= px /\ px < dx1 /\ dy0 <= py /\ py < dy1 then
-        paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p), mode, g, cl) /\
-  cstep src px py (p, mode, g, cl) (Glyph off st gx gy gw gh dx dy c) =
+        paint mode (sample src off st dx0 dy0 dx1 dy1 sx0 sy0 sx1 sy1 f opa px py) p else p), mode, g, cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Glyph off st gx gy gw gh dx dy c) =
     ((if cl /\ dx <= px /\ px < dx + gw /\ dy <= py /\ py < dy + gh then
-        paint mode (tint (fill src g px py c) (coverage src off st (gx + px - dx) (gy + py - dy))) p else p), mode, g, cl)
+        paint mode (tint (fill src g px py c) (coverage src off st (gx + px - dx) (gy + py - dy))) p else p), mode, g, cl, sh) /\
+  cstep src px py (p, mode, g, cl, sh) (Cover rule x0 y0 x1 y1 x2 y2) =
+    (p, mode, g, cl, (\i. if rule = 0n then sh i \/ scovers x0 y0 x1 y1 x2 y2 px py i else sh i <> scovers x0 y0 x1 y1 x2 y2 px py i)) /\
+  cstep src px py (p, mode, g, cl, sh) (Shape c) =
+    ((if cl /\ 0 < scount sh then paint mode (share (fill src g px py c) (scount sh)) p else p), mode, g, cl, (\i. F))
 End
 
 (* The pixel (px, py) becomes, from p, under commands cs reading images, atlases and stops from the sources src: replacing, solid,
-   the whole image the clip. *)
+   the whole image the clip, the shape empty. *)
 Definition pixel_def:
-  pixel src cs px py p = FST (FOLDL (cstep src px py) (p, 0n, REPLICATE 9 0n, T) cs)
+  pixel src cs px py p = FST (FOLDL (cstep src px py) (p, 0n, REPLICATE 9 0n, T, (\i. F)) cs)
 End
 
 (* The image a command buffer draws over img, its images read from the sources src: row by row, width w. *)

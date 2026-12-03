@@ -128,6 +128,15 @@ The kernel keeps the same bit in a register (`gst` in [`hol/fdRasterScript.sml`]
 tested before each draw. `raster_correct`, `tiled_correct`, `check_correct`, `emit_correct` and `bins_correct` cover the clip
 command. The binner lists a clip command in every tile.
 
+**Antialiasing.** The specification's shape is a set of 16 samples a pixel; the kernel's is a register, a bit a sample.
+[`hol/fdShapeScript.sml`](hol/fdShapeScript.sml) proves that the kernel's code for a triangle changes exactly the samples the
+specification's `scovers` covers (`wound_run`), by either rule. The two tests that skip a triangle are sound: a covered sample lies in
+the triangle's bounding box (`covers_at_box`), and if an edge excludes the corner of the samples where its value is largest, it excludes
+every sample (`best_corner`). The bits added up are the samples counted (`bits_sum`), and the colour scaled by their share is the
+specification's and stays premultiplied (`shade16_run`, `premul_share`). `raster_correct`, `tiled_correct`, `check_correct`,
+`emit_correct` and `bins_correct` cover both shape commands. A tile's list leaves out a triangle of a shape whose bounding box misses
+the tile, and always has the command that paints the shape.
+
 Not proved: the few lines of C that lay the buffers out and call the entry points, and the link from Pancake's semantics to the
 compiled object. CakeML's compiler theorem for Pancake (`pan_to_target_compile_semantics`) is about a whole program run from `main`;
 it says nothing about an `export fun` called from C after `main` has returned, which is how this library is used.

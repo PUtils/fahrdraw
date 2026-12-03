@@ -160,8 +160,9 @@ CPU, as a submodule pinned to a commit. HOL4 and CakeML at the versions nanoFahr
 6. Clipping rectangles. **Done:** the clip command, one rectangle of whole pixels, in the specification, both kernels, the
    checker, the encoder and the binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`,
    `bins_correct` with clips), and tested; the C ABI and every binding have it.
-7. Antialiasing. **The shape commands are built and tested:** the reference, both kernels, the checker, the encoder, the binner, the
-   C ABI and the Python binding. Still to do: the specification and the proofs with them, and the other bindings.
+7. Antialiasing. **The shape commands are proved and tested:** the specification, both kernels, the checker, the encoder and the
+   binner, all proved (`raster_correct`, `tiled_correct`, `check_correct`, `emit_correct`, `bins_correct` with shapes; a triangle's
+   samples in `fdShape`), and the C ABI and the Python binding, tested. Still to do: the other bindings and the shared vectors.
 
 ## Open
 

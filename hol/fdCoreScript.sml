@@ -9,7 +9,7 @@ Libs
 
 (* ---- The helpers: a command's size, and whether its words are valid ---- *)
 
-val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else if v = 6w then 10 else if v = 7w then 10 else if v = 8w then 5 else 0`;
+val csz_def = Define `csz (v : word64) = if v = 1w then 2n else if v = 2w then 6 else if v = 3w then 8 else if v = 4w then 2 else if v = 5w then 15 else if v = 6w then 10 else if v = 7w then 10 else if v = 8w then 5 else if v = 9w then 8 else if v = 10w then 2 else 0`;
 val csize_correct = prove(``FLOOKUP s.locals «op» = SOME (ValWord v) ==>
    evaluate (csize_body, s) = (SOME (Return (ValWord (n2w (csz v)))), s with locals := FEMPTY)``,
   strip_tac >> simp[csize_body_def] >> rpt (CHANGED_TAC (fs (flag :: run_ss)) ORELSE IF_CASES_TAC) >> fs[csz_def, panSemTheory.state_component_equality]);
@@ -37,6 +37,9 @@ val cvalid_def = Define `
       (w2n (EL 0 args) = 0 \/ (w2n (EL 1 args) + 2 * w2n (EL 2 args) <= ilen /\
                                (w2n (EL 0 args) = 3 ==> w2n (EL 7 args) + w2n (EL 8 args) + 1 <= ilen)))
     else if oc = 8w then w2n (EL 0 args) <= 2048 /\ w2n (EL 1 args) <= 2048 /\ w2n (EL 2 args) <= 2048 /\ w2n (EL 3 args) <= 2048
+    else if oc = 9w then w2n (EL 0 args) <= 1 /\ w2n (EL 1 args) < 32768 /\ w2n (EL 2 args) < 32768 /\ w2n (EL 3 args) < 32768 /\
+                        w2n (EL 4 args) < 32768 /\ w2n (EL 5 args) < 32768 /\ w2n (EL 6 args) < 32768
+    else if oc = 10w then premul (EL 0 args)
     else F`;
 val pss = run_ss @ [panSemTheory.eval_def, mem_load_def, flag];
 val w2w_lemmas = map blastLib.BBLAST_PROVE [
@@ -57,6 +60,8 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((w2w (x:word32) : word64) = 6w) = (x = 6w)``,
   ``((w2w (x:word32) : word64) = 7w) = (x = 7w)``,
   ``((w2w (x:word32) : word64) = 8w) = (x = 8w)``,
+  ``((w2w (x:word32) : word64) = 9w) = (x = 9w)``,
+  ``((w2w (x:word32) : word64) = 10w) = (x = 10w)``,
   ``((w2w (x:word32) : word64) = 64w) = (x = 64w)``,
   ``((w2w (x:word32) : word64) = 256w) = (x = 256w)``,
   ``((w2w (x:word32) : word64) = w2w y) = (x = y)``,
@@ -67,7 +72,7 @@ val w2w_lemmas = map blastLib.BBLAST_PROVE [
   ``((65536w : word64) <+ w2w (x:word32)) = (65536w <+ x)``,
   ``((255w : word64) <+ w2w (x:word32)) = (255w <+ x)``,
   ``((w2w (x:word32) : word64) <=+ w2w y) = (x <=+ y)``];
-val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w \/ oc = 6w \/ oc = 7w \/ oc = 8w``,
+val csz_pos = prove(``0 < csz (w2w (oc:word32)) ==> oc = 1w \/ oc = 2w \/ oc = 3w \/ oc = 4w \/ oc = 5w \/ oc = 6w \/ oc = 7w \/ oc = 8w \/ oc = 9w \/ oc = 10w``,
   rw[csz_def] >> fs w2w_lemmas);
 val lsr_n2w = prove(``(x:word32) >>> k = n2w (w2n x DIV 2 ** k)``,
   ONCE_REWRITE_TAC [GSYM wordsTheory.w2n_11] >> REWRITE_TAC [wordsTheory.w2n_lsr, wordsTheory.w2n_n2w] >>
@@ -315,7 +320,7 @@ val loop_correct = prove(``!m t p j.
 (* A command's words by its opcode: one goal an opcode, then one for the unknown ones. *)
 val by_opcode = let fun go [] = all_tac
                       | go (k :: ks) = Cases_on [QUOTE ("h = " ^ Int.toString k ^ "w")] >| [asm_simp_tac (srw_ss()) [], asm_simp_tac (srw_ss()) [] >> go ks]
-                in go [1, 2, 3, 4, 5, 6, 7, 8] end;
+                in go [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] end;
 val omap_cons = prove(``(?cs. (P /\ ?z. X = SOME z /\ cs = c :: z) /\ srcs_ok l cs) <=> (P /\ srcs_ok l [c]) /\ (?cs'. X = SOME cs' /\ srcs_ok l cs')``,
   Cases_on `X` >> simp[srcs_ok_def] >> metis_tac[]);
 val dpre_dcmds = prove(``!m ws. (?cs. dcmds m ws = SOME cs /\ srcs_ok ilen cs) <=> dpre ilen m ws = SOME []``,
@@ -387,7 +392,7 @@ val begin_correct = prove(``s.locals = FEMPTY |+ («k», ValWord k) /\
   rpt (CHANGED_TAC (fs (pss2 @ [mem_store_def, mem_stores_def, flatten_def, lo_n2w, ls_n2w, word_lo_n2w])) ORELSE IF_CASES_TAC) >>
   fs[panSemTheory.state_component_equality] >> rfs[] >> fs[]);
 
-val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15) \/ (oc = 6w /\ csz (w2w oc) = 10) \/ (oc = 7w /\ csz (w2w oc) = 10) \/ (oc = 8w /\ csz (w2w oc) = 5)``,
+val csz_cases = prove(``csz (w2w (oc:word32)) <> 0 ==> (oc = 1w /\ csz (w2w oc) = 2) \/ (oc = 2w /\ csz (w2w oc) = 6) \/ (oc = 3w /\ csz (w2w oc) = 8) \/ (oc = 4w /\ csz (w2w oc) = 2) \/ (oc = 5w /\ csz (w2w oc) = 15) \/ (oc = 6w /\ csz (w2w oc) = 10) \/ (oc = 7w /\ csz (w2w oc) = 10) \/ (oc = 8w /\ csz (w2w oc) = 5) \/ (oc = 9w /\ csz (w2w oc) = 8) \/ (oc = 10w /\ csz (w2w oc) = 2)``,
   rw[csz_def] >> fs w2w_lemmas);
 
 val w2w_inc = prove(``w2n (x:word32) + 1 < 2 ** 32 ==> (w2w x : word64) + 1w = w2w (x + 1w)``,
@@ -446,6 +451,14 @@ val dc1_def = Define `
                SOME (Clip (w2n x0) (w2n y0) (w2n x1) (w2n y1), ws)
              else NONE
          | _ => NONE)
+      else if op = 9w then
+        (case ws of
+           m :: x0 :: y0 :: x1 :: y1 :: x2 :: y2 :: ws =>
+             if w2n m <= 1 /\ EVERY (\v. w2n v < max_fixed) [x0; y0; x1; y1; x2; y2] then
+               SOME (Cover (w2n m) (w2n x0) (w2n y0) (w2n x1) (w2n y1) (w2n x2) (w2n y2), ws)
+             else NONE
+         | _ => NONE)
+      else if op = 10w then (case ws of c :: ws => if premul c then SOME (Shape c, ws) else NONE | _ => NONE)
       else NONE`;
 val dcmds_dc1 = prove(``dcmds (SUC n) ws = case dc1 ws of NONE => NONE | SOME (c, rest) => OPTION_MAP (CONS c) (dcmds n rest)``,
   simp[dcmds_def, dc1_def] >> Cases_on `ws` >> simp[] >> by_opcode >> rpt (BasicProvers.TOP_CASE_TAC >> simp_tac (srw_ss()) []));

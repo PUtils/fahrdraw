@@ -1,72 +1,24 @@
 (* The tiled kernel against the specification. A command that cannot touch a pixel's tile leaves that pixel as it was (skip, through
-   covers_box: a pixel centre a triangle covers lies in its bounding box), so a pixel drawn from its tile's list is drawn as from all
-   the commands (pixel_filter). The tiled kernel runs raster's step over the list a bins buffer names, so a dispatch of it, on bins that
-   name for every pixel's tile such a list (bins_ok), draws what draw says (tiled_correct). *)
+   covers_box and scovers_box: a pixel centre or a sample a triangle covers lies in its bounding box), so a pixel drawn from its
+   tile's list is drawn as from all the commands (pixel_filter). The tiled kernel runs raster's step over the list a bins
+   buffer names, so a dispatch of it, on bins that name for every pixel's tile such a list (bins_ok), draws what draw says
+   (tiled_correct). *)
 Theory fdTile
 Ancestors
-  gpuMachine gpuSweep fdSpec fdKernel fdRun fdGrad fdRaster list rich_list arithmetic integer integer_word
+  gpuMachine gpuSweep fdSpec fdKernel fdRun fdGrad fdShape fdRaster list rich_list arithmetic integer integer_word
 Libs
   wordsLib blastLib intLib
-
-
-val sum3 = prove(``edge (x0:int) y0 x1 y1 cx cy + edge x1 y1 x2 y2 cx cy + edge x2 y2 x0 y0 cx cy = edge x0 y0 x1 y1 x2 y2``,
-  rewrite_tac[edge_def] >> INT_RING_TAC);
-val bary = prove(``x0 * edge x1 y1 x2 y2 cx cy + x1 * edge x2 y2 x0 y0 cx cy + x2 * edge (x0:int) y0 x1 y1 cx cy = cx * edge x0 y0 x1 y1 x2 y2``,
-  rewrite_tac[edge_def] >> INT_RING_TAC);
-val bary_y = prove(``y0 * edge x1 y1 x2 y2 cx cy + y1 * edge x2 y2 x0 y0 cx cy + y2 * edge (x0:int) y0 x1 y1 cx cy = cy * edge x0 y0 x1 y1 x2 y2``,
-  rewrite_tac[edge_def] >> INT_RING_TAC);
-
-val LT_MUL = REWRITE_RULE [INT_0] INT_LT_MUL; val LE_MUL = REWRITE_RULE [INT_0] INT_LE_MUL; val LE_ADD = REWRITE_RULE [INT_0] INT_LE_ADD;
-val SUB_LE = REWRITE_RULE [INT_0] INT_SUB_LE; val LE_NEG = REWRITE_RULE [INT_0] INT_LE_NEG;
-val inside_ge = prove(``inside ax ay bx by px py ==> 0 <= edge ax ay bx by px py``,
-  rw[inside_def] >> intLib.ARITH_TAC);
-val pos_cancel = prove(``0 < (a:int) /\ 0 <= x * a ==> 0 <= x``,
-  rpt strip_tac >> CCONTR_TAC >>
-  `0 < -x` by metis_tac[intLib.ARITH_PROVE ``~(0 <= (x:int)) ==> 0 < -x``] >>
-  `0 < (-x) * a` by metis_tac[LT_MUL] >> `(-x) * a = -(x * a)` by INT_RING_TAC >>
-  metis_tac[intLib.ARITH_PROVE ``!y:int. 0 <= y ==> ~(0 < -y)``]);
-val weighted = prove(``0 < (a:int) /\ 0 <= e1 /\ 0 <= e2 /\ 0 <= e3 /\ e1 + e2 + e3 = a /\ x0 * e1 + x1 * e2 + x2 * e3 = c * a /\
-   x0 <= M /\ x1 <= M /\ x2 <= M ==> c <= M``,
-  strip_tac >>
-  `0 <= M - x0 /\ 0 <= M - x1 /\ 0 <= M - x2` by metis_tac[SUB_LE] >>
-  `0 <= (M - x0) * e1 + (M - x1) * e2 + (M - x2) * e3` by metis_tac[LE_ADD, LE_MUL] >>
-  `(M - x0) * e1 + (M - x1) * e2 + (M - x2) * e3 = M * (e1 + e2 + e3) - (x0 * e1 + x1 * e2 + x2 * e3)` by INT_RING_TAC >>
-  `M * (e1 + e2 + e3) - (x0 * e1 + x1 * e2 + x2 * e3) = (M - c) * a` by (asm_rewrite_tac[] >> INT_RING_TAC) >>
-  `0 <= M - c` by metis_tac[pos_cancel] >> metis_tac[SUB_LE]);
-val weighted_lo = prove(``0 < (a:int) /\ 0 <= e1 /\ 0 <= e2 /\ 0 <= e3 /\ e1 + e2 + e3 = a /\ x0 * e1 + x1 * e2 + x2 * e3 = c * a /\
-   m <= x0 /\ m <= x1 /\ m <= x2 ==> m <= c``,
-  strip_tac >> qspecl_then [`a`, `e1`, `e2`, `e3`, `-x0`, `-x1`, `-x2`, `-c`, `-m`] mp_tac (Q.GENL [`a`, `e1`, `e2`, `e3`, `x0`, `x1`, `x2`, `c`, `M`] weighted) >>
-  impl_tac >- (rpt conj_tac >> TRY (first_assum ACCEPT_TAC) >> TRY (metis_tac[LE_NEG]) >>
-    `-x0 * e1 + -x1 * e2 + -x2 * e3 = -(x0 * e1 + x1 * e2 + x2 * e3) /\ -c * a = -(c * a)` by (conj_tac >> INT_RING_TAC) >> simp[]) >>
-  metis_tac[LE_NEG]);
-(* Inside all three edges of a positively wound triangle: within its bounding box. *)
-val box_pos = prove(``0 < edge x0 y0 x1 y1 x2 y2 /\ inside x0 y0 x1 y1 cx cy /\ inside x1 y1 x2 y2 cx cy /\ inside x2 y2 x0 y0 cx cy ==>
-   (x0 <= cx \/ x1 <= cx \/ x2 <= cx) /\ (cx <= x0 \/ cx <= x1 \/ cx <= x2) /\
-   (y0 <= cy \/ y1 <= cy \/ y2 <= cy) /\ (cy <= y0 \/ cy <= y1 \/ cy <= y2)``,
-  strip_tac >> imp_res_tac inside_ge >>
-  `edge x1 y1 x2 y2 cx cy + edge x2 y2 x0 y0 cx cy + edge (x0:int) y0 x1 y1 cx cy = edge x0 y0 x1 y1 x2 y2` by (rewrite_tac[edge_def] >> INT_RING_TAC) >>
-  `x0 * edge x1 y1 x2 y2 cx cy + x1 * edge x2 y2 x0 y0 cx cy + x2 * edge (x0:int) y0 x1 y1 cx cy = cx * edge x0 y0 x1 y1 x2 y2` by (rewrite_tac[edge_def] >> INT_RING_TAC) >>
-  `y0 * edge x1 y1 x2 y2 cx cy + y1 * edge x2 y2 x0 y0 cx cy + y2 * edge (x0:int) y0 x1 y1 cx cy = cy * edge x0 y0 x1 y1 x2 y2` by (rewrite_tac[edge_def] >> INT_RING_TAC) >>
-  `0 < edge x0 y0 x1 y1 x2 y2` by fs[] >>
-  qabbrev_tac `A = edge x0 y0 x1 y1 x2 y2` >> qabbrev_tac `E1 = edge x1 y1 x2 y2 cx cy` >>
-  qabbrev_tac `E2 = edge x2 y2 x0 y0 cx cy` >> qabbrev_tac `E3 = edge x0 y0 x1 y1 cx cy` >>
-  rpt conj_tac >> CCONTR_TAC >> fs[intLib.ARITH_PROVE ``~(a <= b) <=> b + 1 <= (a:int)``] >>
-  `!a b:int. a + 1 <= b ==> a <= b - 1` by intLib.ARITH_TAC >| [
-    `cx + 1 <= cx` by (irule (Q.GENL [`a`, `e1`, `e2`, `e3`, `x0`, `x1`, `x2`, `c`, `m`] weighted_lo) >> metis_tac[]),
-    `cx <= cx - 1` by (irule (Q.GENL [`a`, `e1`, `e2`, `e3`, `x0`, `x1`, `x2`, `c`, `M`] weighted) >> metis_tac[]),
-    `cy + 1 <= cy` by (irule (Q.GENL [`a`, `e1`, `e2`, `e3`, `x0`, `x1`, `x2`, `c`, `m`] weighted_lo) >> metis_tac[]),
-    `cy <= cy - 1` by (irule (Q.GENL [`a`, `e1`, `e2`, `e3`, `x0`, `x1`, `x2`, `c`, `M`] weighted) >> metis_tac[])] >>
-  intLib.ARITH_TAC);
 
 val covers_box = prove(``covers (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) px py ==>
    (x0 <= 16 * px + 8 \/ x1 <= 16 * px + 8 \/ x2 <= 16 * px + 8) /\ (16 * px + 8 <= x0 \/ 16 * px + 8 <= x1 \/ 16 * px + 8 <= x2) /\
    (y0 <= 16 * py + 8 \/ y1 <= 16 * py + 8 \/ y2 <= 16 * py + 8) /\ (16 * py + 8 <= y0 \/ 16 * py + 8 <= y1 \/ 16 * py + 8 <= y2)``,
-  strip_tac >> fs[covers_def, LET_THM] >> Cases_on `0 < edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2)` >> fs[]
-  >- (drule_all box_pos >> simp[INT_OF_NUM_LE])
-  >> `0 < edge (&x0) (&y0) (&x2) (&y2) (&x1) (&y1)` by
-       (`edge (&x0) (&y0) (&x2) (&y2) (&x1) (&y1) = -edge (&x0) (&y0) (&x1) (&y1) (&x2) (&y2)` by (rewrite_tac[edge_def] >> INT_RING_TAC) >>
-        pop_assum SUBST1_TAC >> metis_tac[intLib.ARITH_PROVE ``!a:int. a <> 0 /\ ~(0 < a) ==> 0 < -a``]) >>
-  drule_all box_pos >> simp[INT_OF_NUM_LE] >> metis_tac[]);
+  rewrite_tac[covers_def] >> MATCH_ACCEPT_TAC covers_at_box);
+(* A sample a triangle covers lies in the pixel, and in the triangle's bounding box. *)
+val scovers_box = prove(``scovers x0 y0 x1 y1 x2 y2 px py i ==>
+   (x0 <= 16 * px + 15 \/ x1 <= 16 * px + 15 \/ x2 <= 16 * px + 15) /\ (16 * px <= x0 \/ 16 * px <= x1 \/ 16 * px <= x2) /\
+   (y0 <= 16 * py + 15 \/ y1 <= 16 * py + 15 \/ y2 <= 16 * py + 15) /\ (16 * py <= y0 \/ 16 * py <= y1 \/ 16 * py <= y2)``,
+  rewrite_tac[scovers_def] >> strip_tac >> drule covers_at_box >> `FST (EL i samples) < 16 /\ SND (EL i samples) < 16` by metis_tac[el_samples] >>
+  strip_tac >> rpt conj_tac >> decide_tac);
 val touches_def = Define `
   touches ts tx ty (Clear c) = T /\
   touches ts tx ty (Blend m) = T /\
@@ -79,14 +31,21 @@ val touches_def = Define `
   touches ts tx ty (Glyph off st gx gy gw gh dx dy c) =
     (dx < (tx + 1) * ts /\ tx * ts < dx + gw /\ dy < (ty + 1) * ts /\ ty * ts < dy + gh) /\
   touches ts tx ty (Paint k off n a b c d toff tn) = T /\
-  touches ts tx ty (Clip x0 y0 x1 y1) = T`;
+  touches ts tx ty (Clip x0 y0 x1 y1) = T /\
+  touches ts tx ty (Cover rule x0 y0 x1 y1 x2 y2) =
+    (MIN x0 (MIN x1 x2) < 16 * ((tx + 1) * ts) /\ 16 * (tx * ts) <= MAX x0 (MAX x1 x2) /\
+     MIN y0 (MIN y1 y2) < 16 * ((ty + 1) * ts) /\ 16 * (ty * ts) <= MAX y0 (MAX y1 y2)) /\
+  touches ts tx ty (Shape c) = T`;
 val in_tile = prove(``0 < ts ==> (p DIV ts) * ts <= p /\ p < (p DIV ts + 1) * ts /\ p <= (p DIV ts + 1) * ts - 1``,
   strip_tac >> qspec_then `ts` mp_tac arithmeticTheory.DIVISION >> simp[] >> disch_then (qspec_then `p` strip_assume_tac) >>
   `p MOD ts < ts` by simp[] >> rpt conj_tac >> decide_tac);
 val skip = prove(``0 < ts /\ ~touches ts (px DIV ts) (py DIV ts) c ==> cstep src px py (p, m, g) c = (p, m, g)``,
   strip_tac >> mp_tac (Q.INST [`p` |-> `px`] in_tile) >> mp_tac (Q.INST [`p` |-> `py`] in_tile) >> asm_rewrite_tac[] >> rpt strip_tac >>
   PairCases_on `g` >> Cases_on `c` >> fs[touches_def, cstep_def] >> rw[] >> TRY decide_tac >>
-  rename1 `covers (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) px py` >> drule covers_box >> strip_tac >>
+  TRY (simp[FUN_EQ_THM] >> gen_tac >>
+       qmatch_goalsub_abbrev_tac `scovers x0 y0 x1 y1 x2 y2 px py i` >> `~scovers x0 y0 x1 y1 x2 y2 px py i` suffices_by rw[] >> strip_tac >>
+       drule scovers_box >> strip_tac >> unabbrev_all_tac) >>
+  TRY (rename1 `covers (&x0) (&y0) (&x1) (&y1) (&x2) (&y2) px py` >> drule covers_box >> strip_tac) >>
   fs[arithmeticTheory.MIN_DEF, arithmeticTheory.MAX_DEF] >> rw[] >> fs[] >> rpt (qpat_x_assum `_ \/ _` mp_tac) >> rw[] >> decide_tac);
 val fold_filter = prove(``!cs st. 0 < ts ==>
    FOLDL (cstep src px py) st (FILTER (touches ts (px DIV ts) (py DIV ts)) cs) = FOLDL (cstep src px py) st cs``,
@@ -183,10 +142,10 @@ val tiled_fold = prove(``tiled = Seq (Set 19 GlobalId) (Seq (Load 20 (Buf 0) (Co
   (If (Bin ULt (Reg 19) (Bin IMul (Reg 20) (Reg 21)))
     (Seq (Set 10 (Bin URem (Reg 19) (Reg 20))) (Seq (Set 11 (Bin UDiv (Reg 19) (Reg 20)))
      (Seq (Set 17 (Bin IAdd (Bin IMul (Reg 10) (Const 16w)) (Const 8w))) (Seq (Set 16 (Bin IAdd (Bin IMul (Reg 11) (Const 16w)) (Const 8w)))
-      (Seq (Load 3 (Buf 1) (Reg 19)) (Seq (Set 4 (Const 0w)) (Seq (Set 52 (Const 0w)) (Seq (Set 85 (Const 1w)) (Seq (Load 23 (Buf 3) (Const 0w)) (Seq (Load 24 (Buf 3) (Const 1w))
+      (Seq (Load 3 (Buf 1) (Reg 19)) (Seq (Set 4 (Const 0w)) (Seq (Set 52 (Const 0w)) (Seq (Set 85 (Const 1w)) (Seq (Set 86 (Const 0w)) (Seq (Load 23 (Buf 3) (Const 0w)) (Seq (Load 24 (Buf 3) (Const 1w))
        (Seq (Set 25 (Bin IAdd (Bin IMul (Bin UDiv (Reg 11) (Reg 23)) (Reg 24)) (Bin UDiv (Reg 10) (Reg 23))))
         (Seq (Load 26 (Buf 3) (Bin IAdd (Reg 25) (Const 4w))) (Seq (Load 27 (Buf 3) (Bin IAdd (Reg 25) (Const 5w)))
-         (Seq (Loop 22 0 tbody) (Store (Buf 1) (Reg 19) (Reg 3))))))))))))))))
+         (Seq (Loop 22 0 tbody) (Store (Buf 1) (Reg 19) (Reg 3)))))))))))))))))
     Skip)))``, rewrite_tac[tiled_def, tbody_def]);
 
 val run_rw3 = wordsTheory.n2w_11 :: run_rw;
@@ -223,9 +182,9 @@ val tiled_thread = prove(``cmdbuf env m cw /\ srcbuf env m src /\ srcs_ok (LENGT
   qmatch_goalsub_abbrev_tac `liter 22 _ L 0 (TH, m)` >>
   `L = (hi - lo) + (L - (hi - lo))` by decide_tac >> pop_assum (fn eq => once_rewrite_tac [eq]) >>
   rewrite_tac [liter_add, ADD_CLAUSES] >>
-  qspecl_then [`hi - lo`, `0`, `TH`, `w2n (TH.regs 5)`, `m (G (EL 1 env.handles) u)`, `0`, `(REPLICATE 9 0, T)`] mp_tac tloop_steps >>
+  qspecl_then [`hi - lo`, `0`, `TH`, `w2n (TH.regs 5)`, `m (G (EL 1 env.handles) u)`, `0`, `(REPLICATE 9 0, T, (\i. F))`] mp_tac tloop_steps >>
   `REPLICATE 9 (0:num) = [0; 0; 0; 0; 0; 0; 0; 0; 0]` by EVAL_TAC >>
-  impl_tac >- (simp[Abbr `TH`, pixst_def, gst_def, fillst_def, combinTheory.APPLY_UPDATE_THM] >> fs[]) >> strip_tac >> asm_rewrite_tac [] >>
+  impl_tac >- (simp[Abbr `TH`, pixst_def, gst_def, mask_none, fillst_def, combinTheory.APPLY_UPDATE_THM] >> fs[]) >> strip_tac >> asm_rewrite_tac [] >>
   qspecl_then [`L - (hi - lo)`, `hi - lo`, `TH with regs := r'`] mp_tac tloop_skips >>
   impl_tac >- (fs[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >> decide_tac) >> strip_tac >> asm_rewrite_tac [] >>
   `TH.regs 19 = n2w u` by simp[Abbr `TH`, combinTheory.APPLY_UPDATE_THM] >>

@@ -392,7 +392,7 @@ val el4 = prove(``!n a b c d (r : num list). EL (n + 4) (a :: b :: c :: d :: r) 
 (* A command's words by its opcode: one goal an opcode, then one for the unknown ones. *)
 val by_opcode = let fun go [] = all_tac
                       | go (k :: ks) = Cases_on [QUOTE ("h = " ^ Int.toString k ^ "w")] >| [asm_simp_tac (srw_ss()) [], asm_simp_tac (srw_ss()) [] >> go ks]
-                in go [1, 2, 3, 4, 5, 6, 7, 8] end;
+                in go [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] end;
 val dcmds_len = prove(``!n ws cs. dcmds n ws = SOME cs ==> LENGTH cs = n``,
   (Induct >- rw[fdSpecTheory.dcmds_def]) >> simp[fdSpecTheory.dcmds_def] >> Cases >> simp[] >> by_opcode >>
   rpt (BasicProvers.TOP_CASE_TAC >> simp_tac (srw_ss()) []) >> rpt strip_tac >> rpt BasicProvers.VAR_EQ_TAC >> res_tac >> simp[]);
