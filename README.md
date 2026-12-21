@@ -1,5 +1,7 @@
 <h1><img src="docs/logo/fahrdraw.svg" alt="fahrdraw" height="64"></h1>
 
+> **Work in progress — not finished.** fahrdraw is under active development: its API, rendering, and proofs are still changing, there are known gaps, and it is not ready for production use. It is public so the work can be followed and built on as it develops.
+
 A rendering library for [FahrGPU](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md), the exact GPU machine of
 nanoFahr: draw commands in, a display buffer of pixels out, the same image on every GPU and on FahrGPU's interpreter on the CPU. The
 core is proved, and it is called from many languages through one flat C ABI, as [Dragoman](https://github.com/Pr1nted/dragoman) is.
